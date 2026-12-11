@@ -495,6 +495,8 @@ func _paint_corridor_area(area: Dictionary, corridor_idx: int) -> void:
 		elif rng.randf() < 0.45:
 			wall_idx = tiles.wall_alt
 		_set_theme_cell(layer, cell, tiles, wall_idx, CORRIDOR_WALL)
+	for cell in corridor.all_door_cells():
+		_set_theme_cell(layer, Vector2i(cell), tiles, tiles.door, 33)
 
 	for e in corridor.structures:
 		_spawn_structure(content, e["world"])

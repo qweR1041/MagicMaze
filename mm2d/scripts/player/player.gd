@@ -30,11 +30,11 @@ const COLOR_LANTERN_LOW_HP := Color(0.78, 0.28, 0.32)     # 低 HP 暗红
 @export var use_mouse_aim: bool = true
 
 @export_group("Roll")
-@export var roll_speed: float = 380.0
-@export var roll_duration: float = 0.22
+@export var roll_speed: float = 250.0
+@export var roll_duration: float = 0.20
 @export var roll_cooldown: float = 0.70
 @export var iframe_from: float = 0.03
-@export var iframe_to: float = 0.16
+@export var iframe_to: float = 0.15
 
 @export_group("Vitals")
 @export var max_health: float = 100.0

@@ -3,14 +3,15 @@ extends RefCounted
 ## 房间生成器（纯函数，无节点、不碰全局 RNG）。
 ##
 ## 顺序固定（保证同种子同结果）：
-##   外形（RoomShapeGenerator） → 生态 → 塔位结构 → 生态物件 → 宝箱 → 地面物品 → 事件 → 空容器
+##   外形（RoomShapeGenerator） → 生态 → 贴图主题（派生种子） → 塔位结构 → 生态物件 → 宝箱 → 地面物品 → 事件 → 空容器
 ##
 ## 所有摆放都发生在**房间外形的地板格**上（不再假设矩形）。
 
 const MAX_PLACE_TRIES := 320
 
 
-static func generate(seed: int, def: RoomDef, biomes: Dictionary, events: Dictionary) -> RoomInstance:
+static func generate(seed: int, def: RoomDef, biomes: Dictionary, events: Dictionary,
+		tile_themes: Dictionary = {}) -> RoomInstance:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 
@@ -31,6 +32,9 @@ static func generate(seed: int, def: RoomDef, biomes: Dictionary, events: Dictio
 
 	# 2) 生态
 	inst.biome = _pick_biome(rng, def, biomes)
+
+	# 2b) 贴图主题（用派生种子，保证确定性且不扰动后续随机序列）
+	inst.tile_theme = _pick_tile_theme(seed * 53 + 29, def, tile_themes)
 
 	# 禁止摆放：门洞通道、出生点附近、容器位置
 	var blocked := shape.corridor_cells()
@@ -139,6 +143,20 @@ static func _pick_biome(rng: RandomNumberGenerator, def: RoomDef, biomes: Dictio
 	if candidates.is_empty():
 		return null
 	return candidates[rng.randi_range(0, candidates.size() - 1)]
+
+
+static func _pick_tile_theme(theme_seed: int, def: RoomDef, tile_themes: Dictionary) -> RoomTiles:
+	if tile_themes.is_empty() or def.tile_theme_ids.is_empty():
+		return null
+	var candidates: Array = []
+	for id in def.tile_theme_ids:
+		if tile_themes.has(id):
+			candidates.append(tile_themes[id])
+	if candidates.is_empty():
+		return null
+	var theme_rng := RandomNumberGenerator.new()
+	theme_rng.seed = theme_seed
+	return candidates[theme_rng.randi_range(0, candidates.size() - 1)]
 
 
 ## 塔位：贴着墙、离房间中心有距离、相互之间至少隔 4 格

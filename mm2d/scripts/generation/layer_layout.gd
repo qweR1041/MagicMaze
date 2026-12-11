@@ -140,7 +140,7 @@ static func build(seed: int, layer_index: int, size_class: int, catalog: RoomCat
 		room_def.door_max = 0
 
 		var room_seed := hash("%d:%d:%d" % [seed, layer_index, i])
-		var inst := RoomGenerator.generate(room_seed, room_def, catalog.biomes, catalog.events)
+		var inst := RoomGenerator.generate(room_seed, room_def, catalog.biomes, catalog.events, catalog.tile_themes)
 		layout.cells_by_pos[Vector2i(cell)] = layout.rooms.size()
 		layout.rooms.append({
 			"instance": inst,
@@ -373,7 +373,7 @@ func _build_corridor_networks(rng: RandomNumberGenerator, catalog: RoomCatalog,
 				door_rooms.append(Vector2i(parent) if i == 0 else Vector2i(network_kids[i - 1]))
 			var corridor_seed := hash("%d:net:%d:%d" % [seed_used, parent.x, parent.y])
 			var corridor := CorridorGenerator.generate(
-				corridor_seed, doors, def, catalog.biomes
+				corridor_seed, doors, def, catalog.biomes, catalog.tile_themes
 			)
 			corridor.door_rooms = door_rooms
 			corridors.append(corridor)
@@ -650,7 +650,7 @@ func _connect_pair_fallback(rng: RandomNumberGenerator, catalog: RoomCatalog,
 			return
 		var corridor_seed := hash("%d:%d:%d:%d" % [seed_used, a.x, a.y, b.x * 31 + b.y])
 		var corridor := CorridorGenerator.generate(
-			corridor_seed, doors, corridor_def, catalog.biomes
+			corridor_seed, doors, corridor_def, catalog.biomes, catalog.tile_themes
 		)
 		corridor.door_rooms = [a, b]
 		corridors.append(corridor)

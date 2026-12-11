@@ -98,6 +98,7 @@ EventBus(信号) ──────────────────┘
 - ✅ **相机跟随玩家**（1:1 平滑跟随；`V` 切整层俯瞰）
 - ✅ **实机自测工具**：`--debug-walk` 自动走过门进走廊并打印状态
 - ✅ **主角美术接入**：16×24 提灯移魂者四向动画（`assets/player/player_sprite_frames.tres`：待机/跑步/翻滚/挥砍 × 四向）＋ 胸前魂灯自发光（随 HP/SAN/施法变色）
+- ✅ **中世纪地牢墙/地贴图主题**：自绘 `assets/tiles/dungeon/medieval_dungeon_tiles.png`（16×16，10×6 格，6 套深浅色主题 × 每套 4 种地板变种 + 点缀 + 方向墙 + 门），已接入 `RoomDef.tile_theme_ids` / `CorridorDef.tile_theme_ids` 生成参数
 - ✅ Headless 冒烟测试（含主角动画校验）
 
 ## 房间生成框架
@@ -145,18 +146,23 @@ main.gd 只负责把 RoomInstance 画出来（地块/物件/物品/宝箱/塔位
 > 尺寸二代调整：为了让不规则边缘和门口过渡更平滑，整体放大约 1.45 倍、门宽 2→3 格，
 > 边缘起伏的宽度也随尺寸放大（小 3~5 格 / 中 3~7 / 大 3~9），"分辨率"更高。
 
-### 贴图槽位（按房间类型区分）
+### 中世纪地牢贴图主题（接入房间与走廊生成参数）
 
-`RoomTiles` 给每种类型一套索引入口，渲染时只读这张表，换美术不用改代码：
+自绘像素图集 `assets/tiles/dungeon/medieval_dungeon_tiles.png`（`160×96`，`16×16` 单格，`10×6` 网格，无间距）提供 **6 套中世纪地牢主题**（4 套深/中暗 + 2 套浅色），每套包含 **4 个地板变种**（列 0–3）、**1 个点缀砖**（列 4）、**4 种方向墙体**（主墙/变体墙/北墙/南墙，列 5–8）和 **1 个铁箍木/圣石门**（列 9）：
 
-| 房间类型 | 墙体 | 方向墙 | 门 | 地板池 |
+| 行 | 主题 ID | 名称 | 色调 | 默认关联类型 |
 |---|---|---|---|---|
-| 普通 | 36 / 57 | 顶 36 · 底 57 | 33 | 48,49,52 |
-| 特殊 | 37 / 58 | 顶 37 · 底 58 | 45 | 49,52,48 |
-| 容器 | 57 / 36 | 顶 57 · 底 36 | 46 | 48,49 |
-| 遗迹 | 58 / 37 | 顶 58 · 底 37 | 33 | 52,48,49 |
+| 0 | `dark_slate` | 深暗青石 | 深冷灰蓝 | 普通房默认 |
+| 1 | `obsidian_crypt` | 黑曜墓石 | 深暗冷紫 | 特殊房默认 |
+| 2 | `mossy_cobble` | 苔藓古砖 | 中暗苔绿 | 走廊 / 遗迹 / 小厅 |
+| 3 | `weathered_limestone` | 风化石灰 | 浅暖石灰 | 谜题厅 / 储藏室 / 遗迹 |
+| 4 | `sandstone_ruin` | 浅砂岩砖 | 浅暖土黄 | 遗迹房默认 |
+| 5 | `vessel_sanctum` | 冷青圣石 | 深青灰 + 魂火青 | 容器房默认 |
 
-以后要加"石殿房/熔岩房"这类细分，只加一套 `RoomTiles` 数据即可（`RoomCatalog._build_tiles`）。
+生成参数与回退机制：
+- `RoomDef.tile_theme_ids` 与 `CorridorDef.tile_theme_ids` 声明每个模板允许抽取的主题池；
+- `RoomGenerator.generate` / `CorridorGenerator.generate` 使用派生局部种子确定性抽取 `tile_theme` 并写入 `RoomInstance` / `CorridorInstance`；
+- `main.gd` 按邻接地板方向自动区分北墙（`wall_top`）、南墙（`wall_bottom`）与侧墙（`wall_primary`/`wall_alt`），若图集缺失自动回退至 Tiny Dungeon。
 
 ### 门参数（新增）
 

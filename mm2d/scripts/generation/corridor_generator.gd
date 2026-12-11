@@ -16,7 +16,7 @@ const HUB_RADIUS := 2
 const DOOR_ARM_LEN := 4
 
 static func generate(seed: int, doors: Array, def: CorridorDef,
-		biomes: Dictionary) -> CorridorInstance:
+		biomes: Dictionary, tile_themes: Dictionary = {}) -> CorridorInstance:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 
@@ -25,6 +25,7 @@ static func generate(seed: int, doors: Array, def: CorridorDef,
 	inst.corridor_name = def.display_name
 	inst.seed_used = seed
 	inst.biome = _pick_biome(rng, def, biomes)
+	inst.tile_theme = _pick_tile_theme(seed * 53 + 29, def, tile_themes)
 
 	# 门组：每个房间的门格（world）
 	inst.door_groups = []
@@ -266,6 +267,20 @@ static func _pick_biome(rng: RandomNumberGenerator, def: CorridorDef, biomes: Di
 	if candidates.is_empty():
 		return null
 	return candidates[rng.randi_range(0, candidates.size() - 1)]
+
+
+static func _pick_tile_theme(theme_seed: int, def: CorridorDef, tile_themes: Dictionary) -> RoomTiles:
+	if tile_themes.is_empty() or def.tile_theme_ids.is_empty():
+		return null
+	var candidates: Array = []
+	for id in def.tile_theme_ids:
+		if tile_themes.has(id):
+			candidates.append(tile_themes[id])
+	if candidates.is_empty():
+		return null
+	var theme_rng := RandomNumberGenerator.new()
+	theme_rng.seed = theme_seed
+	return candidates[theme_rng.randi_range(0, candidates.size() - 1)]
 
 
 static func _to_world(tile: Vector2i) -> Vector2:

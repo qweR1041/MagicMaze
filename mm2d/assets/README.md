@@ -37,7 +37,8 @@ assets/
 ## 各目录用途
 
 ### `tiles/dungeon/` — 俯视地牢地块
-- `tilemap.png` / `tilemap_packed.png`：Tiny Dungeon 的**完整 132 格图集**（地板、墙、门、装饰、角色、怪物其实都在这张图里）。
+- `medieval_dungeon_tiles.png`：项目自绘中世纪地牢像素图集（**160×96，16×16 单格，10×6 网格，无间距**），含 6 套深浅色主题（深暗青石 / 黑曜墓石 / 苔藓古砖 / 风化石灰 / 浅砂岩砖 / 冷青圣石），每套 4 种地板变种 + 点缀 + 4 方向墙 + 门。
+- `tilemap.png` / `tilemap_packed.png`：Tiny Dungeon 的**完整 132 格图集**（地板、墙、门、装饰、角色、怪物其实都在这张图里，现作兼容回退与道具基准）。
 - `tileset.tsx`、`sample_map.tmx`：Tiled 的图块集定义与示例房间地图，可在 Tiled 里打开查看拼接方式。
 - `floor_sand*.png`：3 种沙色地板（纯色 / 颗粒 / 阴影过渡）。
 - `wall_brick_h*.png`、`wall_stone_h*.png`：4 种横向石墙，用于房间围合。
@@ -74,7 +75,8 @@ assets/
 | 文件 | 像素尺寸 | 帧尺寸 | 帧间距 | 网格（列 × 行） | 说明 |
 |---|---|---|---|---|---|
 | `tiles/dungeon/tilemap.png` | 203×186 | 16×16 | 1 px | **12 × 11**（132 格） | 带间距版，与 `tileset.tsx` 完全对应（spacing=1、外层 margin=0） |
-| `tiles/dungeon/tilemap_packed.png` | 192×176 | 16×16 | 0 px | **12 × 11**（132 格） | 无间距打包版，Godot TileSet 首选 |
+| `tiles/dungeon/medieval_dungeon_tiles.png` | 160×96 | 16×16 | 0 px | **10 × 6**（60 格） | 项目自绘中世纪地牢 6 主题图集（每行 1 主题：4 地板变种 + 点缀 + 4 墙 + 门） |
+| `tiles/dungeon/tilemap_packed.png` | 192×176 | 16×16 | 0 px | **12 × 11**（132 格） | 无间距打包版，Tiny Dungeon 兼容回退 |
 | `sprites/animated/roguelike_characters_sheet.png` | 918×203 | 16×16 | 1 px | **54 × 12**（648 格） | 原包 `spritesheetInfo.txt`：TILE SIZE 16×16、MARGIN 1；左侧为角色静态像，中部为每角色横向 4 帧行走条，右侧为装备/道具图标；**精确的帧→方向/动作映射待确认** |
 | `sprites/animated/roguelike_rpg_sheet.png` | 968×526 | 16×16 | 1 px | **57 × 31**（1767 格） | 地形、建筑、家具、小生物、道具总表；单格无独立命名，**具体索引语义待确认** |
 | `ui/pixel_ui_sheet.png` | 538×592 | 16×16 | 2 px | **30 × 33**（990 格） | 原包说明 MARGIN 2（此处为帧间距，外层 margin=0）；栅格由图像尺寸精确推算 |

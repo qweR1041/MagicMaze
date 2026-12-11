@@ -3,13 +3,14 @@ extends Resource
 ## 房间模板定义（框架层）。
 ##
 ## 四类房间：普通 / 特殊 / 容器 / 遗迹。
-## 每个房间模板包含六组生成参数（对应用户需求）：
+## 每个房间模板包含七组生成参数：
 ##   1. 地面随机物品  ground_table + ground_min/max
 ##   2. 宝箱          chest_table + chest_min/max + chest_locked_chance
 ##   3. 生态          biome_ids（从生态池里挑）
-##   4. 结构（塔位）  structure_pool（格坐标）+ max_structures + structure_allowed
-##   5. 事件          event_ids + event_chance
-##   6. 种类参数      kind / kind_name（这一间具体是什么种类）
+##   4. 贴图主题      tile_theme_ids（从中世纪地牢墙/地主题池里挑）
+##   5. 结构（塔位）  structure_pool（格坐标）+ max_structures + structure_allowed
+##   6. 事件          event_ids + event_chance
+##   7. 种类参数      kind / kind_name（这一间具体是什么种类）
 
 enum Type {
 	NORMAL,   ## 普通房间
@@ -47,6 +48,10 @@ enum Type {
 
 @export_group("生态")
 @export var biome_ids: Array = []
+
+@export_group("贴图主题")
+## 允许抽取的中世纪地牢地板/墙壁主题 ID 池（空则按房间类型使用默认主题）
+@export var tile_theme_ids: Array = []          # Array[StringName]
 
 @export_group("结构（可放魔法塔的塔位）")
 @export var structure_pool: Array = []          # Array[Vector2i] 格坐标

@@ -8,6 +8,8 @@ var id: StringName = &""
 var corridor_name: String = ""
 var seed_used: int = 0
 var biome: BiomeDef = null
+## 选中的地板/墙壁贴图主题
+var tile_theme: RoomTiles = null
 
 ## 每个参与房间的门（每组 = 该房间在走廊这一侧的门格；world 坐标）
 var door_groups: Array = []      # Array[Array[Vector2i]]
@@ -74,9 +76,10 @@ func all_door_cells() -> Array:
 
 
 func summary() -> String:
-	return "%s（连接%d房 生态:%s 分支%d 弯曲%d 塔位%d 物品%d 宝箱%d 种子%d）" % [
+	return "%s（连接%d房 生态:%s 贴图:%s 分支%d 弯曲%d 塔位%d 物品%d 宝箱%d 种子%d）" % [
 		corridor_name, room_count(),
 		biome.display_name if biome != null else "-",
+		tile_theme.display_name if tile_theme != null and not tile_theme.display_name.is_empty() else "-",
 		branch_count(), direction_changes(),
 		structures.size(), ground_items.size(), chests.size(),
 		seed_used,
@@ -88,6 +91,7 @@ func to_dict() -> Dictionary:
 		"id": String(id),
 		"seed": seed_used,
 		"biome": String(biome.id) if biome != null else "",
+		"tile_theme": String(tile_theme.id) if tile_theme != null else "",
 		"rooms": room_count(),
 		"junction": [junction.x, junction.y],
 		"endpoints": endpoints.map(func(c): return [c.x, c.y]),

@@ -1,6 +1,6 @@
 class_name CorridorDef
 extends Resource
-## 走廊模板（参数结构与房间一致，见设计：生态 / 结构 / 地面物品 / 宝箱）。
+## 走廊模板（参数结构与房间一致，见设计：生态 / 贴图主题 / 结构 / 地面物品 / 宝箱）。
 
 @export var id: StringName = &""
 @export var display_name: String = ""
@@ -11,6 +11,10 @@ extends Resource
 
 @export_group("生态")
 @export var biome_ids: Array = []
+
+@export_group("贴图主题")
+## 允许抽取的中世纪地牢地板/墙壁主题 ID 池（空则使用默认暗青石主题）
+@export var tile_theme_ids: Array = []          # Array[StringName]
 
 @export_group("地面随机物品")
 @export var ground_table: LootTable

@@ -1,14 +1,15 @@
 class_name RoomCatalog
 extends RefCounted
-## 房间目录：把生态、事件、掉落表、房间模板、贴图槽位都建在**代码里**。
+## 房间目录：把生态、事件、掉落表、房间模板、贴图主题都建在**代码里**。
 ## 等数值阶段再搬到 data/*.tres，届时这里只留加载逻辑。
 
-var biomes: Dictionary = {}   # StringName -> BiomeDef
-var events: Dictionary = {}   # StringName -> EventDef
-var boss_events: Array = []   # Array[EventDef]（category = "boss"）
-var rooms: Array = []         # Array[RoomDef]
-var corridors: Array = []     # Array[CorridorDef]
-var tiles: Dictionary = {}    # RoomDef.Type -> RoomTiles
+var biomes: Dictionary = {}       # StringName -> BiomeDef
+var events: Dictionary = {}       # StringName -> EventDef
+var boss_events: Array = []       # Array[EventDef]（category = "boss"）
+var rooms: Array = []             # Array[RoomDef]
+var corridors: Array = []         # Array[CorridorDef]
+var tiles: Dictionary = {}        # RoomDef.Type -> RoomTiles（按房间类型的默认主题）
+var tile_themes: Dictionary = {}  # StringName -> RoomTiles（6 套中世纪地牢墙/地主题）
 
 var ground_common: LootTable
 var ground_rich: LootTable
@@ -157,29 +158,48 @@ func _entry(id: StringName, weight: int, lo: int, hi: int, rarity: int) -> Dicti
 	return {"item_id": id, "weight": weight, "min": lo, "max": hi, "rarity": rarity}
 
 
-# ---------------------------------------------------------------- 房间贴图槽位（按类型区分）
+# ---------------------------------------------------------------- 房间贴图主题（自绘中世纪地牢图集 10×6）
 
 func _build_tiles() -> void:
-	# 四种房间类型各一套槽位；Tiny Dungeon 已知墙 36/37/57/58、门 33/45/46、地板 48/49/52
-	tiles[RoomDef.Type.NORMAL] = _tiles(36, 57, 33, [48, 49, 52], 49)
-	tiles[RoomDef.Type.SPECIAL] = _tiles(37, 58, 45, [49, 52, 48], 52)
-	tiles[RoomDef.Type.VESSEL] = _tiles(57, 36, 46, [48, 49], 52)
-	tiles[RoomDef.Type.RUIN] = _tiles(58, 37, 33, [52, 48, 49], 48)
+	# 6 套中世纪地牢贴图主题（4 深/中暗 + 2 浅色），每套含 4 个地板变种 + 1 点缀 + 4 方向墙 + 1 门
+	var dark_slate := _medieval_theme(&"dark_slate", "深暗青石", 0)
+	var obsidian_crypt := _medieval_theme(&"obsidian_crypt", "黑曜墓石", 1)
+	_medieval_theme(&"mossy_cobble", "苔藓古砖", 2)
+	_medieval_theme(&"weathered_limestone", "风化石灰", 3)
+	var sandstone_ruin := _medieval_theme(&"sandstone_ruin", "浅砂岩砖", 4)
+	var vessel_sanctum := _medieval_theme(&"vessel_sanctum", "冷青圣石", 5)
 
-func _tiles(wall: int, wall_alt: int, door: int, floor_pool: Array, accent: int) -> RoomTiles:
+	# 四类房间的默认贴图主题（模板未指定 tile_theme_ids 或回退时使用）
+	tiles[RoomDef.Type.NORMAL] = dark_slate
+	tiles[RoomDef.Type.SPECIAL] = obsidian_crypt
+	tiles[RoomDef.Type.VESSEL] = vessel_sanctum
+	tiles[RoomDef.Type.RUIN] = sandstone_ruin
+
+
+func _medieval_theme(id: StringName, name: String, row: int) -> RoomTiles:
+	var base := row * 10
 	var t := RoomTiles.new()
-	t.wall_primary = wall
-	t.wall_alt = wall_alt
-	t.wall_top = wall
-	t.wall_bottom = wall_alt
-	t.door = door
-	t.floor_pool = floor_pool
-	t.accent = accent
+	t.id = id
+	t.display_name = name
+	t.use_custom_atlas = true
+	t.atlas_cols = 10
+	t.floor_pool = [base + 0, base + 1, base + 2, base + 3]
+	t.accent = base + 4
+	t.wall_primary = base + 5
+	t.wall_alt = base + 6
+	t.wall_top = base + 7
+	t.wall_bottom = base + 8
+	t.door = base + 9
+	tile_themes[id] = t
 	return t
 
 
 func tiles_for(type: int) -> RoomTiles:
 	return tiles.get(type, tiles.get(RoomDef.Type.NORMAL))
+
+
+func tile_theme_by_id(id: StringName) -> RoomTiles:
+	return tile_themes.get(id, null)
 
 
 # ---------------------------------------------------------------- 走廊模板
@@ -191,6 +211,7 @@ func _build_corridors() -> void:
 	stone.width = 3
 	stone.curve_amount = 0.20
 	stone.biome_ids = [&"forest", &"stone_hall", &"workshop"]
+	stone.tile_theme_ids = [&"dark_slate", &"mossy_cobble", &"weathered_limestone"]
 	stone.ground_table = ground_common
 	stone.ground_min = 0
 	stone.ground_max = 2
@@ -208,6 +229,7 @@ func _build_corridors() -> void:
 	ruined.width = 3
 	ruined.curve_amount = 0.28
 	ruined.biome_ids = [&"crypt", &"workshop"]
+	ruined.tile_theme_ids = [&"obsidian_crypt", &"mossy_cobble", &"sandstone_ruin"]
 	ruined.ground_table = ground_common
 	ruined.ground_min = 1
 	ruined.ground_max = 3
@@ -233,49 +255,59 @@ func _build_rooms() -> void:
 	_add_room(_room(&"normal_hall", "小厅", RoomDef.Type.NORMAL, &"hall", "小厅",
 		RoomShape.SizeClass.SMALL, 1, 2,
 		[&"forest", &"stone_hall", &"workshop"], ground_common, 1, 3,
-		chest_common, 0, 1, 0.15, 1, [&"lamp", &"flame"], 0.15))
+		chest_common, 0, 1, 0.15, 1, [&"lamp", &"flame"], 0.15, false,
+		[&"dark_slate", &"mossy_cobble", &"weathered_limestone"]))
 	_add_room(_room(&"normal_storage", "储藏室", RoomDef.Type.NORMAL, &"storage", "储藏室",
 		RoomShape.SizeClass.SMALL, 1, 2,
 		[&"workshop", &"stone_hall"], ground_common, 3, 5,
-		chest_common, 1, 2, 0.25, 1, [&"lamp"], 0.10))
+		chest_common, 1, 2, 0.25, 1, [&"lamp"], 0.10, false,
+		[&"dark_slate", &"weathered_limestone", &"sandstone_ruin"]))
 	_add_room(_room(&"normal_corridor", "石廊", RoomDef.Type.NORMAL, &"corridor", "石廊",
 		RoomShape.SizeClass.SMALL, 1, 2,
 		[&"stone_hall", &"crypt"], ground_common, 0, 2,
-		chest_common, 0, 0, 0.0, 2, [&"lamp", &"flame"], 0.20))
+		chest_common, 0, 0, 0.0, 2, [&"lamp", &"flame"], 0.20, false,
+		[&"dark_slate", &"obsidian_crypt", &"mossy_cobble"]))
 
 	# --- 特殊房间（中）---
 	_add_room(_room(&"special_altar", "祭坛", RoomDef.Type.SPECIAL, &"altar", "祭坛",
 		RoomShape.SizeClass.MEDIUM, 1, 2,
 		[&"crypt", &"stone_hall"], ground_rich, 0, 1,
-		chest_rich, 1, 1, 0.10, 0, [], 0.60))
+		chest_rich, 1, 1, 0.10, 0, [], 0.60, false,
+		[&"obsidian_crypt", &"vessel_sanctum"]))
 	_add_room(_room(&"special_cell", "囚室", RoomDef.Type.SPECIAL, &"cell", "囚室",
 		RoomShape.SizeClass.MEDIUM, 1, 2,
 		[&"crypt", &"workshop"], ground_common, 1, 2,
-		chest_common, 1, 2, 0.75, 0, [], 0.25))
+		chest_common, 1, 2, 0.75, 0, [], 0.25, false,
+		[&"obsidian_crypt", &"dark_slate", &"mossy_cobble"]))
 	_add_room(_room(&"special_puzzle", "谜题厅", RoomDef.Type.SPECIAL, &"puzzle", "谜题厅",
 		RoomShape.SizeClass.MEDIUM, 2, 3,
 		[&"stone_hall", &"forest"], ground_common, 0, 1,
-		chest_rich, 1, 1, 0.50, 1, [&"lamp"], 0.30))
+		chest_rich, 1, 1, 0.50, 1, [&"lamp"], 0.30, false,
+		[&"weathered_limestone", &"obsidian_crypt", &"vessel_sanctum"]))
 
 	# --- 容器房间（中）---
 	_add_room(_room(&"vessel_empty", "空壳厅", RoomDef.Type.VESSEL, &"empty_vessel", "空壳厅",
 		RoomShape.SizeClass.MEDIUM, 2, 3,
 		[&"stone_hall", &"crypt"], ground_common, 1, 2,
-		chest_common, 0, 1, 0.10, 3, [&"lamp", &"flame"], 0.20, true))
+		chest_common, 0, 1, 0.10, 3, [&"lamp", &"flame"], 0.20, true,
+		[&"vessel_sanctum", &"weathered_limestone"]))
 
 	# --- 遗迹房间（小/中/大）---
 	_add_room(_room(&"ruin_small", "小遗迹", RoomDef.Type.RUIN, &"ruin_small", "小遗迹",
 		RoomShape.SizeClass.SMALL, 1, 3,
 		[&"forest", &"stone_hall"], ground_common, 1, 3,
-		chest_common, 1, 1, 0.30, 2, [&"lamp", &"flame"], 0.25))
+		chest_common, 1, 1, 0.30, 2, [&"lamp", &"flame"], 0.25, false,
+		[&"mossy_cobble", &"sandstone_ruin", &"weathered_limestone"]))
 	_add_room(_room(&"ruin_mid", "中遗迹", RoomDef.Type.RUIN, &"ruin_mid", "中遗迹",
 		RoomShape.SizeClass.MEDIUM, 2, 3,
 		[&"stone_hall", &"crypt"], ground_rich, 2, 4,
-		chest_rich, 1, 2, 0.40, 3, [&"lamp", &"flame"], 0.35))
+		chest_rich, 1, 2, 0.40, 3, [&"lamp", &"flame"], 0.35, false,
+		[&"sandstone_ruin", &"weathered_limestone", &"mossy_cobble"]))
 	_add_room(_room(&"ruin_large", "大遗迹", RoomDef.Type.RUIN, &"ruin_large", "大遗迹",
 		RoomShape.SizeClass.LARGE, 2, 4,
 		[&"crypt", &"stone_hall"], ground_rich, 3, 5,
-		chest_rich, 2, 3, 0.50, 4, [&"lamp", &"flame", &"guard"], 0.45))
+		chest_rich, 2, 3, 0.50, 4, [&"lamp", &"flame", &"guard"], 0.45, false,
+		[&"sandstone_ruin", &"obsidian_crypt", &"weathered_limestone"]))
 
 
 func _room(id: StringName, name: String, type: int, kind: StringName, kind_name: String,
@@ -283,7 +315,7 @@ func _room(id: StringName, name: String, type: int, kind: StringName, kind_name:
 		biome_ids: Array, ground: LootTable, gmin: int, gmax: int,
 		chest: LootTable, cmin: int, cmax: int, locked: float,
 		max_struct: int, allowed: Array, event_chance: float,
-		vessel: bool = false) -> RoomDef:
+		vessel: bool = false, tile_theme_ids: Array = []) -> RoomDef:
 	var r := RoomDef.new()
 	r.id = id
 	r.display_name = name
@@ -294,6 +326,7 @@ func _room(id: StringName, name: String, type: int, kind: StringName, kind_name:
 	r.door_min = door_min
 	r.door_max = door_max
 	r.biome_ids = biome_ids
+	r.tile_theme_ids = tile_theme_ids
 	r.ground_table = ground
 	r.ground_min = gmin
 	r.ground_max = gmax

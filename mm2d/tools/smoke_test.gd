@@ -809,6 +809,43 @@ func _run_all() -> void:
 	var glow_node := player.get_node_or_null("LanternGlow") as Sprite2D
 	_check(glow_node != null and glow_node.texture != null, "player: soul lantern glow loaded")
 
+	# --- 13. 中世纪地牢贴图主题与房间生成参数 ---
+	_check(catalog.tile_themes.size() >= 6,
+		"tiles: medieval dungeon themes registered (%d)" % catalog.tile_themes.size())
+	var variants_ok := true
+	for theme_id in catalog.tile_themes.keys():
+		var theme: RoomTiles = catalog.tile_themes[theme_id]
+		if theme.floor_pool.size() < 3 or not theme.use_custom_atlas or theme.atlas_cols != 10:
+			variants_ok = false
+	_check(variants_ok, "tiles: every theme has >= 3 floor variants on custom 10-col atlas")
+	_check(main._medieval_source_id >= 0, "tiles: medieval atlas loaded in main TileSet")
+
+	var room_themes_seen := {}
+	var theme_pool_ok := true
+	for def in catalog.rooms:
+		for s in 12:
+			var inst_t := RoomGenerator.generate(s, def, catalog.biomes, catalog.events, catalog.tile_themes)
+			if inst_t.tile_theme == null or not def.tile_theme_ids.has(inst_t.tile_theme.id):
+				theme_pool_ok = false
+			else:
+				room_themes_seen[inst_t.tile_theme.id] = true
+	_check(theme_pool_ok, "tiles: generated rooms pick tile_theme from def.tile_theme_ids")
+	_check(room_themes_seen.size() >= 5,
+		"tiles: multiple dark & light themes appear across rooms (%d)" % room_themes_seen.size())
+
+	var corr_themes_seen := {}
+	var corr_theme_ok := true
+	for c_def in catalog.corridors:
+		for s in 10:
+			var ci := CorridorGenerator.generate(s, doors2, c_def, catalog.biomes, catalog.tile_themes)
+			if ci.tile_theme == null or not c_def.tile_theme_ids.has(ci.tile_theme.id):
+				corr_theme_ok = false
+			else:
+				corr_themes_seen[ci.tile_theme.id] = true
+	_check(corr_theme_ok, "tiles: generated corridors pick tile_theme from def.tile_theme_ids")
+	_check(corr_themes_seen.size() >= 3,
+		"tiles: corridor themes vary across seeds (%d)" % corr_themes_seen.size())
+
 
 # ---------------------------------------------------------------- 外形专项检查
 

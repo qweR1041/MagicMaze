@@ -16,6 +16,9 @@ const VIEW_W := 480.0
 const VIEW_H := 270.0
 
 const TEX_TILEMAP := "res://assets/tiles/dungeon/tilemap_packed.png"
+const TEX_MEDIEVAL_TILEMAP := "res://assets/tiles/dungeon/medieval_dungeon_tiles.png"
+const MEDIEVAL_ATLAS_COLS := 10
+const MEDIEVAL_ATLAS_ROWS := 6
 
 const TYPE_NAMES := {
 	RoomDef.Type.NORMAL: "普通",
@@ -74,6 +77,7 @@ var _camera: Camera2D
 
 var _tile_set: TileSet
 var _tile_source_id: int = -1
+var _medieval_source_id: int = -1
 ## [{kind, index, node, tiles, walls, content}]
 var _areas: Array = []
 var _area_by_key: Dictionary = {}   # "room:0" -> area dict
@@ -420,7 +424,7 @@ func _paint_room_area(area: Dictionary, room_idx: int) -> void:
 	var inst: RoomInstance = entry["instance"]
 	var offset: Vector2i = entry["offset"]
 	var shape := inst.shape
-	var tiles := _catalog.tiles_for(inst.room_type)
+	var tiles: RoomTiles = inst.tile_theme if inst.tile_theme != null else _catalog.tiles_for(inst.room_type)
 	var layer: TileMapLayer = area["tiles"]
 	var content: Node2D = area["content"]
 
@@ -430,26 +434,24 @@ func _paint_room_area(area: Dictionary, room_idx: int) -> void:
 	for cell in shape.floor.keys():
 		var world: Vector2i = cell + offset
 		var idx: int = tiles.floor_pool[rng.randi_range(0, tiles.floor_pool.size() - 1)]
-		if rng.randf() < 0.08:
+		if rng.randf() < 0.07:
 			idx = tiles.accent
-		layer.set_cell(world, _tile_source_id, _tile_coords(idx))
+		_set_theme_cell(layer, world, tiles, idx, 48)
 
-	var top_y := shape.bounds.position.y
-	var bottom_y := shape.bounds.position.y + shape.bounds.size.y - 1
 	for cell in shape.walls.keys():
 		var world: Vector2i = cell + offset
 		var idx := tiles.wall_primary
-		if cell.y == top_y:
-			idx = tiles.wall_top
-		elif cell.y == bottom_y:
+		if shape.is_floor(cell + Vector2i(0, 1)):
+			idx = tiles.wall_top if rng.randf() < 0.65 else tiles.wall_primary
+		elif shape.is_floor(cell + Vector2i(0, -1)):
 			idx = tiles.wall_bottom
-		elif rng.randf() < 0.5:
+		elif rng.randf() < 0.45:
 			idx = tiles.wall_alt
-		layer.set_cell(world, _tile_source_id, _tile_coords(idx))
+		_set_theme_cell(layer, world, tiles, idx, 36)
 
 	for cell in shape.door_cells.keys():
 		var world: Vector2i = cell + offset
-		layer.set_cell(world, _tile_source_id, _tile_coords(tiles.door))
+		_set_theme_cell(layer, world, tiles, tiles.door, 33)
 
 	# 内容物
 	var shift := Vector2(offset.x, offset.y) * TILE
@@ -475,20 +477,24 @@ func _paint_corridor_area(area: Dictionary, corridor_idx: int) -> void:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:%d" % [corridor.seed_used, corridor_idx])
-	var floors: Array = [48, 49]
-	var accent := 52
-	if corridor.biome != null and not corridor.biome.floor_tiles.is_empty():
-		floors = corridor.biome.floor_tiles
-		accent = corridor.biome.accent_tile
+	var tiles: RoomTiles = corridor.tile_theme
+	if tiles == null:
+		tiles = _catalog.tiles_for(RoomDef.Type.NORMAL)
 
 	for cell in corridor.floor.keys():
-		var idx: int = floors[rng.randi_range(0, floors.size() - 1)]
-		if rng.randf() < 0.08:
-			idx = accent
-		layer.set_cell(cell, _tile_source_id, _tile_coords(idx))
+		var idx: int = tiles.floor_pool[rng.randi_range(0, tiles.floor_pool.size() - 1)]
+		if rng.randf() < 0.06:
+			idx = tiles.accent
+		_set_theme_cell(layer, cell, tiles, idx, 48)
 	for cell in corridor.walls.keys():
-		var wall_idx := CORRIDOR_WALL if rng.randf() < 0.5 else CORRIDOR_WALL_ALT
-		layer.set_cell(cell, _tile_source_id, _tile_coords(wall_idx))
+		var wall_idx := tiles.wall_primary
+		if corridor.floor.has(cell + Vector2i(0, 1)):
+			wall_idx = tiles.wall_top if rng.randf() < 0.65 else tiles.wall_primary
+		elif corridor.floor.has(cell + Vector2i(0, -1)):
+			wall_idx = tiles.wall_bottom
+		elif rng.randf() < 0.45:
+			wall_idx = tiles.wall_alt
+		_set_theme_cell(layer, cell, tiles, wall_idx, CORRIDOR_WALL)
 
 	for e in corridor.structures:
 		_spawn_structure(content, e["world"])
@@ -682,6 +688,8 @@ func _room_text(inst: RoomInstance) -> String:
 		parts.append("BOSS")
 	if inst.biome != null:
 		parts.append(inst.biome.display_name)
+	if inst.tile_theme != null and not inst.tile_theme.display_name.is_empty():
+		parts.append(inst.tile_theme.display_name)
 	if inst.event != null:
 		parts.append("事件：%s" % inst.event.display_name)
 	return " ｜ ".join(parts)
@@ -734,17 +742,42 @@ func _fit_camera() -> void:
 func _build_tile_set() -> void:
 	_tile_set = TileSet.new()
 	_tile_set.tile_size = Vector2i(int(TILE), int(TILE))
-	var atlas := TileSetAtlasSource.new()
-	atlas.texture = load(TEX_TILEMAP)
-	atlas.texture_region_size = Vector2i(int(TILE), int(TILE))
-	for i in range(12 * 11):
-		atlas.create_tile(Vector2i(i % 12, i / 12))
-	_tile_source_id = _tile_set.add_source(atlas)
+	if ResourceLoader.exists(TEX_TILEMAP):
+		var legacy_tex: Texture2D = load(TEX_TILEMAP)
+		if legacy_tex != null:
+			var atlas := TileSetAtlasSource.new()
+			atlas.texture = legacy_tex
+			atlas.texture_region_size = Vector2i(int(TILE), int(TILE))
+			for row in 11:
+				for col in 12:
+					atlas.create_tile(Vector2i(col, row))
+			_tile_source_id = _tile_set.add_source(atlas)
+	if ResourceLoader.exists(TEX_MEDIEVAL_TILEMAP):
+		var medieval_tex: Texture2D = load(TEX_MEDIEVAL_TILEMAP)
+		if medieval_tex != null:
+			var med_atlas := TileSetAtlasSource.new()
+			med_atlas.texture = medieval_tex
+			med_atlas.texture_region_size = Vector2i(int(TILE), int(TILE))
+			for row in MEDIEVAL_ATLAS_ROWS:
+				for col in MEDIEVAL_ATLAS_COLS:
+					med_atlas.create_tile(Vector2i(col, row))
+			_medieval_source_id = _tile_set.add_source(med_atlas)
 
 
 @warning_ignore("integer_division")
 func _tile_coords(index: int) -> Vector2i:
 	return Vector2i(index % 12, index / 12)
+
+
+@warning_ignore("integer_division")
+func _set_theme_cell(layer: TileMapLayer, cell: Vector2i, tiles: RoomTiles,
+		tile_idx: int, fallback_idx: int) -> void:
+	if tiles != null and tiles.use_custom_atlas and _medieval_source_id >= 0:
+		var cols := maxi(1, tiles.atlas_cols)
+		layer.set_cell(cell, _medieval_source_id, Vector2i(tile_idx % cols, tile_idx / cols))
+	elif _tile_source_id >= 0:
+		var idx := fallback_idx if (tiles != null and tiles.use_custom_atlas) else tile_idx
+		layer.set_cell(cell, _tile_source_id, _tile_coords(idx))
 
 
 # ---------------------------------------------------------------- 内容物

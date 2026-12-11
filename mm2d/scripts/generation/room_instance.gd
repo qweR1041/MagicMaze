@@ -11,6 +11,8 @@ var kind: StringName = &""
 var kind_name: String = ""
 var seed_used: int = 0
 var biome: BiomeDef = null
+## 选中的地板/墙壁贴图主题（中世纪地牢主题）
+var tile_theme: RoomTiles = null
 ## 房间外形（不规则轮廓 + 墙体环 + 门）
 var shape: RoomShape = null
 ## 是否是 Boss 房（Boss 由事件实现，见 EventDef.category = "boss"）
@@ -38,6 +40,8 @@ func summary() -> String:
 	if shape != null:
 		parts.append("尺寸:%s 门%d" % [shape.size_name(), shape.doors.size()])
 	parts.append("生态:%s" % (biome.display_name if biome != null else "-"))
+	if tile_theme != null and not tile_theme.display_name.is_empty():
+		parts.append("贴图:%s" % tile_theme.display_name)
 	parts.append("物品%d 宝箱%d 塔位%d" % [ground_items.size(), chests.size(), structures.size()])
 	parts.append("事件:%s" % (event.display_name if event != null else "无"))
 	parts.append("种子%d" % seed_used)
@@ -52,6 +56,7 @@ func to_dict() -> Dictionary:
 		"type": room_type,
 		"kind": String(kind),
 		"biome": String(biome.id) if biome != null else "",
+		"tile_theme": String(tile_theme.id) if tile_theme != null else "",
 		"seed": seed_used,
 		"shape": shape.to_dict() if shape != null else {},
 		"ground_items": ground_items.duplicate(true),

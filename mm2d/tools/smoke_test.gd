@@ -865,6 +865,23 @@ func _run_all() -> void:
 	_check(corr_themes_seen.size() >= 3,
 		"tiles: corridor themes vary across seeds (%d)" % corr_themes_seen.size())
 
+	# 校验主场景渲染的每条走廊都把全部门格画成了门贴图
+	var missing_corr_doors := 0
+	var render_layer: LayerLayout = main.get_current_layer()
+	for area in main._areas:
+		if area["kind"] != "corridor":
+			continue
+		var c_idx := int(area["index"])
+		var corridor: CorridorInstance = render_layer.corridors[c_idx]
+		var c_tiles: RoomTiles = corridor.tile_theme if corridor.tile_theme != null else catalog.tiles_for(RoomDef.Type.NORMAL)
+		var expected_coords := Vector2i(c_tiles.door % maxi(1, c_tiles.atlas_cols), int(floor(float(c_tiles.door) / float(maxi(1, c_tiles.atlas_cols)))))
+		var tm: TileMapLayer = area["tiles"]
+		for cell in corridor.all_door_cells():
+			if tm.get_cell_atlas_coords(Vector2i(cell)) != expected_coords:
+				missing_corr_doors += 1
+	_check(missing_corr_doors == 0,
+		"tiles: every corridor renders door tiles on all door cells (%d missing)" % missing_corr_doors)
+
 
 # ---------------------------------------------------------------- 外形专项检查
 

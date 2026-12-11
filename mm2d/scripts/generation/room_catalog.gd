@@ -158,10 +158,10 @@ func _entry(id: StringName, weight: int, lo: int, hi: int, rarity: int) -> Dicti
 	return {"item_id": id, "weight": weight, "min": lo, "max": hi, "rarity": rarity}
 
 
-# ---------------------------------------------------------------- 房间贴图主题（自绘中世纪地牢图集 10×6）
+# ---------------------------------------------------------------- 房间贴图主题（自绘中世纪地牢图集 11×6）
 
 func _build_tiles() -> void:
-	# 6 套中世纪地牢贴图主题（4 深/中暗 + 2 浅色），每套含 4 个地板变种 + 1 点缀 + 4 方向墙 + 1 门
+	# 6 套中世纪地牢贴图主题（4 深/中暗 + 2 浅色），每套含 4 个地板变种 + 1 点缀 + 4 方向墙 + 1 关闭门 + 1 打开门
 	var dark_slate := _medieval_theme(&"dark_slate", "深暗青石", 0)
 	var obsidian_crypt := _medieval_theme(&"obsidian_crypt", "黑曜墓石", 1)
 	_medieval_theme(&"mossy_cobble", "苔藓古砖", 2)
@@ -177,12 +177,12 @@ func _build_tiles() -> void:
 
 
 func _medieval_theme(id: StringName, name: String, row: int) -> RoomTiles:
-	var base := row * 10
+	var base := row * 11
 	var t := RoomTiles.new()
 	t.id = id
 	t.display_name = name
 	t.use_custom_atlas = true
-	t.atlas_cols = 10
+	t.atlas_cols = 11
 	t.floor_pool = [base + 0, base + 1, base + 2, base + 3]
 	t.accent = base + 4
 	t.wall_primary = base + 5
@@ -190,6 +190,7 @@ func _medieval_theme(id: StringName, name: String, row: int) -> RoomTiles:
 	t.wall_top = base + 7
 	t.wall_bottom = base + 8
 	t.door = base + 9
+	t.door_open = base + 10
 	tile_themes[id] = t
 	return t
 

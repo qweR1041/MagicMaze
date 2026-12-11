@@ -603,12 +603,20 @@ func _run_all() -> void:
 		main._snap_camera()
 		_check(absf(main._camera.zoom.x - 1.0) < 0.05, "door: follow camera returns 1:1 zoom")
 
-	# --- 12. 战争迷雾：只有当前房间/走廊可见且可碰撞 ---
-	var visible_areas := 0
+	# --- 12. 探索迷雾：未探索区域隐藏（黑雾），已探索区域保持可见，门随探索打开 ---
+	# 重新进入当前层，获得干净的初始探索状态（仅出生房已探索）
+	main._enter_layer(main._layer_index)
+	var init_visible := 0
+	var init_open_doors := 0
 	for area in main._areas:
 		if area["node"].visible:
-			visible_areas += 1
-	_check(visible_areas == 1, "fog: only the current area is visible (%d)" % visible_areas)
+			init_visible += 1
+	for link in main._door_links:
+		if bool(link["is_open"]):
+			init_open_doors += 1
+	_check(init_visible == 1, "fog: only spawn room visible initially (%d)" % init_visible)
+	_check(init_open_doors == 0, "fog: all doors start closed before exploring (%d open)" % init_open_doors)
+
 	var current_area := _active_area(main)
 	_check(current_area != null and current_area["kind"] == "room", "fog: active area is a room")
 	var hidden_collisions := 0
@@ -622,33 +630,76 @@ func _run_all() -> void:
 				active_collisions += 1
 		elif body.collision_layer != 0:
 			hidden_collisions += 1
-	_check(hidden_collisions == 0, "fog: hidden areas have no collision (%d)" % hidden_collisions)
-	_check(active_collisions >= 1, "fog: active area has collision")
+	_check(hidden_collisions == 0, "fog: hidden unexplored areas have no collision (%d)" % hidden_collisions)
+	_check(active_collisions >= 1, "fog: visible explored area has collision")
 
-	# 走到另一个房间 → 可见性切换
-	var third_idx := -1
-	for i in main.get_current_layer().rooms.size():
-		if not main._visited_rooms.has(i) and i != main._current_room_index:
-			third_idx = i
+	# 找到与出生房直连的一条走廊并走进去 → 出生房和该走廊都可见，且连接两者的门变为打开状态
+	var fog_layer: LayerLayout = main.get_current_layer()
+	var fog_spawn_idx: int = fog_layer.cells_by_pos.get(fog_layer.spawn_cell, -1)
+	var spawn_link: Dictionary = {}
+	for link in main._door_links:
+		if int(link["room_idx"]) == fog_spawn_idx:
+			spawn_link = link
 			break
-	if third_idx >= 0:
-		var third_entry: Dictionary = main.get_current_layer().rooms[third_idx]
-		var third_inst: RoomInstance = third_entry["instance"]
-		main._player.global_position = RoomGenerator.tile_to_world(
-			third_inst.shape.center_tile() + third_entry["offset"])
+	_check(not spawn_link.is_empty(), "fog: found door link attached to spawn room")
+	if not spawn_link.is_empty():
+		var adj_c_idx: int = int(spawn_link["corridor_idx"])
+		var adj_corridor: CorridorInstance = fog_layer.corridors[adj_c_idx]
+		var step_cell := adj_corridor.junction
+		for c in adj_corridor.floor.keys():
+			if fog_layer.room_at_world(RoomGenerator.tile_to_world(c)) < 0:
+				step_cell = Vector2i(c)
+				break
+		main._player.global_position = RoomGenerator.tile_to_world(step_cell)
 		main._update_room_tracking(false)
-		var old_visible := 0
-		for area in main._areas:
-			if area["node"].visible and area["kind"] == "room" and int(area["index"]) != third_idx:
-				old_visible += 1
-		_check(old_visible == 0, "fog: previous room hidden after switching")
-		var third_visible := false
-		for area in main._areas:
-			if area["node"].visible and area["kind"] == "room" and int(area["index"]) == third_idx:
-				third_visible = true
-		_check(third_visible, "fog: new room becomes visible")
 
-	# 兜底：处于所有区域之外时也应显示最近区域（不会全黑）
+		var spawn_area: Dictionary = main._area_by_key.get("room:%d" % fog_spawn_idx, {})
+		var adj_c_area: Dictionary = main._area_by_key.get("corridor:%d" % adj_c_idx, {})
+		_check(not spawn_area.is_empty() and spawn_area["node"].visible,
+			"fog: previously explored spawn room remains visible")
+		_check(not adj_c_area.is_empty() and adj_c_area["node"].visible,
+			"fog: explored corridor becomes visible")
+		_check(bool(spawn_link["is_open"]),
+			"fog: door between explored room and corridor switches to open")
+
+		# 验证该走廊另一端通往未探索房间的门仍然关闭
+		var closed_unexplored_door := false
+		for link in main._door_links:
+			if int(link["corridor_idx"]) == adj_c_idx and int(link["room_idx"]) != fog_spawn_idx:
+				if not bool(link["is_open"]):
+					closed_unexplored_door = true
+		_check(closed_unexplored_door,
+			"fog: door leading to unexplored room stays closed")
+
+		# 验证贴图确实切换为 door_open（列 10）
+		var r_tiles_fog: RoomTiles = spawn_area.get("tile_theme", null)
+		var r_tm_fog: TileMapLayer = spawn_area["tiles"]
+		var open_door_coords := Vector2i(
+			r_tiles_fog.door_open % maxi(1, r_tiles_fog.atlas_cols),
+			int(floor(float(r_tiles_fog.door_open) / float(maxi(1, r_tiles_fog.atlas_cols)))))
+		var open_tile_ok := true
+		for dc in spawn_link["cells"]:
+			if r_tm_fog.get_cell_atlas_coords(Vector2i(dc)) != open_door_coords:
+				open_tile_ok = false
+		_check(open_tile_ok, "fog: opened door renders open-door atlas tile")
+
+		# 走进另一个未探索房间 → 已有区域继续保持可见，新房间变为可见
+		var next_room_idx := -1
+		for link in main._door_links:
+			if int(link["corridor_idx"]) == adj_c_idx and int(link["room_idx"]) != fog_spawn_idx:
+				next_room_idx = int(link["room_idx"])
+				break
+		if next_room_idx >= 0:
+			var next_entry: Dictionary = fog_layer.rooms[next_room_idx]
+			var next_inst: RoomInstance = next_entry["instance"]
+			main._player.global_position = RoomGenerator.tile_to_world(
+				next_inst.shape.center_tile() + next_entry["offset"])
+			main._update_room_tracking(false)
+			var next_area: Dictionary = main._area_by_key.get("room:%d" % next_room_idx, {})
+			_check(spawn_area["node"].visible and adj_c_area["node"].visible and next_area["node"].visible,
+				"fog: all visited rooms and corridors stay visible")
+
+	# 兜底：处于所有区域之外时至少显示已探索或最近区域（不会全黑）
 	main._player.global_position = Vector2(90000, 90000)
 	main._update_room_tracking(false)
 	main._apply_visibility()
@@ -656,8 +707,8 @@ func _run_all() -> void:
 	for area in main._areas:
 		if area["node"].visible:
 			fallback_visible += 1
-	_check(fallback_visible == 1,
-		"fog: fallback shows nearest area when outside all (%d)" % fallback_visible)
+	_check(fallback_visible >= 1,
+		"fog: fallback shows visible area when outside all (%d)" % fallback_visible)
 
 	# 掉进虚空会被拉回最后的合法位置（兜底救援）
 	var next_valid: Vector2 = main._last_valid_position
@@ -849,9 +900,9 @@ func _run_all() -> void:
 	var variants_ok := true
 	for theme_id in catalog.tile_themes.keys():
 		var theme: RoomTiles = catalog.tile_themes[theme_id]
-		if theme.floor_pool.size() < 3 or not theme.use_custom_atlas or theme.atlas_cols != 10:
+		if theme.floor_pool.size() < 3 or not theme.use_custom_atlas or theme.atlas_cols != 11 or theme.door_open == theme.door:
 			variants_ok = false
-	_check(variants_ok, "tiles: every theme has >= 3 floor variants on custom 10-col atlas")
+	_check(variants_ok, "tiles: every theme has >= 3 floor variants and closed/open doors on 11-col atlas")
 	_check(main._medieval_source_id >= 0, "tiles: medieval atlas loaded in main TileSet")
 
 	var room_themes_seen := {}
@@ -889,10 +940,13 @@ func _run_all() -> void:
 		var c_idx := int(area["index"])
 		var corridor: CorridorInstance = render_layer.corridors[c_idx]
 		var c_tiles: RoomTiles = corridor.tile_theme if corridor.tile_theme != null else catalog.tiles_for(RoomDef.Type.NORMAL)
-		var expected_coords := Vector2i(c_tiles.door % maxi(1, c_tiles.atlas_cols), int(floor(float(c_tiles.door) / float(maxi(1, c_tiles.atlas_cols)))))
+		var cols := maxi(1, c_tiles.atlas_cols)
+		var closed_coords := Vector2i(c_tiles.door % cols, int(floor(float(c_tiles.door) / float(cols))))
+		var open_coords := Vector2i(c_tiles.door_open % cols, int(floor(float(c_tiles.door_open) / float(cols))))
 		var tm: TileMapLayer = area["tiles"]
 		for cell in corridor.all_door_cells():
-			if tm.get_cell_atlas_coords(Vector2i(cell)) != expected_coords:
+			var actual := tm.get_cell_atlas_coords(Vector2i(cell))
+			if actual != closed_coords and actual != open_coords:
 				missing_corr_doors += 1
 	_check(missing_corr_doors == 0,
 		"tiles: every corridor renders door tiles on all door cells (%d missing)" % missing_corr_doors)

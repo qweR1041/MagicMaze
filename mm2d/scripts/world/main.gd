@@ -4,9 +4,9 @@ extends Node2D
 ## 生成管线：
 ##   RoomCatalog → RoomGenerator → LayerLayout（房间图）→ DungeonRun（多层）→ 本文件
 ##
-## 渲染策略（战争迷雾）：每个房间 / 走廊各是一个独立 Node2D 区域（自带 TileMapLayer、
-## 墙体碰撞、内容物、灯光）。**只有当前所在区域可见且有碰撞**，其它区域隐藏，
-## 直到玩家走进去（门切换）才显示。
+## 渲染策略（探索迷雾）：每个房间 / 走廊各是一个独立 Node2D 区域（自带 TileMapLayer、
+## 墙体碰撞、内容物、灯光）。未探索区域被黑雾覆盖（隐藏且无碰撞），门显示为关闭状态；
+## 探索过后该门切换为打开状态，且所有已去过的房间和走廊都保持可见。
 ##
 ## 按键：R 重新生成整局 ｜ [ ] 切换层 ｜ V 整层俯瞰 ｜ Tab 背包
 ## 启动参数：-- --layers=3 --size=1 --seed=12345 --layer=1
@@ -17,7 +17,7 @@ const VIEW_H := 270.0
 
 const TEX_TILEMAP := "res://assets/tiles/dungeon/tilemap_packed.png"
 const TEX_MEDIEVAL_TILEMAP := "res://assets/tiles/dungeon/medieval_dungeon_tiles.png"
-const MEDIEVAL_ATLAS_COLS := 10
+const MEDIEVAL_ATLAS_COLS := 11
 const MEDIEVAL_ATLAS_ROWS := 6
 
 const TYPE_NAMES := {
@@ -81,6 +81,8 @@ var _medieval_source_id: int = -1
 ## [{kind, index, node, tiles, walls, content}]
 var _areas: Array = []
 var _area_by_key: Dictionary = {}   # "room:0" -> area dict
+## [{room_idx, corridor_idx, cells, is_open}]
+var _door_links: Array = []
 
 ## true = 整层俯瞰（调试/布局查看）；false = 当前房间/走廊视角（实际游玩）
 var _overview := false
@@ -377,6 +379,7 @@ func _clear_areas() -> void:
 		child.free()
 	_areas.clear()
 	_area_by_key.clear()
+	_door_links.clear()
 
 
 func _build_areas() -> void:
@@ -387,6 +390,25 @@ func _build_areas() -> void:
 	for j in _layer.corridors.size():
 		var area := _create_area("corridor", j, -1)
 		_paint_corridor_area(area, j)
+	_build_door_links()
+
+
+func _build_door_links() -> void:
+	_door_links.clear()
+	for c_idx in _layer.corridors.size():
+		var corridor: CorridorInstance = _layer.corridors[c_idx]
+		var count := mini(corridor.door_groups.size(), corridor.door_rooms.size())
+		for k in count:
+			var room_cell: Vector2i = corridor.door_rooms[k]
+			var room_idx: int = int(_layer.cells_by_pos.get(room_cell, -1))
+			if room_idx < 0:
+				continue
+			_door_links.append({
+				"room_idx": room_idx,
+				"corridor_idx": c_idx,
+				"cells": corridor.door_groups[k],
+				"is_open": false,
+			})
 
 
 func _create_area(kind: String, index: int, room_type: int) -> Dictionary:
@@ -425,6 +447,7 @@ func _paint_room_area(area: Dictionary, room_idx: int) -> void:
 	var offset: Vector2i = entry["offset"]
 	var shape := inst.shape
 	var tiles: RoomTiles = inst.tile_theme if inst.tile_theme != null else _catalog.tiles_for(inst.room_type)
+	area["tile_theme"] = tiles
 	var layer: TileMapLayer = area["tiles"]
 	var content: Node2D = area["content"]
 
@@ -480,6 +503,7 @@ func _paint_corridor_area(area: Dictionary, corridor_idx: int) -> void:
 	var tiles: RoomTiles = corridor.tile_theme
 	if tiles == null:
 		tiles = _catalog.tiles_for(RoomDef.Type.NORMAL)
+	area["tile_theme"] = tiles
 
 	for cell in corridor.floor.keys():
 		var idx: int = tiles.floor_pool[rng.randi_range(0, tiles.floor_pool.size() - 1)]
@@ -600,15 +624,48 @@ func _apply_visibility() -> void:
 	for area in _areas:
 		var visible := _overview
 		if not visible:
+			var idx := int(area["index"])
 			if area["kind"] == "room":
-				visible = int(area["index"]) == active_room
+				visible = _visited_rooms.has(idx) or idx == active_room
 			else:
-				visible = int(area["index"]) == active_corridor
+				visible = _visited_corridors.has(idx) or idx == active_corridor
 		var node: Node2D = area["node"]
 		node.visible = visible
 		var body: StaticBody2D = area["wall_body"]
 		if body != null:
 			body.collision_layer = 1 if visible else 0
+
+	_update_door_visuals()
+
+
+## 根据门两侧（房间与走廊）是否均已探索，切换门贴图为打开或关闭
+func _update_door_visuals() -> void:
+	for link in _door_links:
+		var room_idx: int = link["room_idx"]
+		var corridor_idx: int = link["corridor_idx"]
+		var should_open: bool = _visited_rooms.has(room_idx) and _visited_corridors.has(corridor_idx)
+		if bool(link["is_open"]) == should_open:
+			continue
+		link["is_open"] = should_open
+		_paint_door_link(link, should_open)
+
+
+func _paint_door_link(link: Dictionary, is_open: bool) -> void:
+	var fallback_idx := 48 if is_open else 33
+	var room_area: Dictionary = _area_by_key.get("room:%d" % int(link["room_idx"]), {})
+	if not room_area.is_empty():
+		var r_tiles: RoomTiles = room_area.get("tile_theme", null)
+		var r_layer: TileMapLayer = room_area["tiles"]
+		var r_idx: int = (r_tiles.door_open if is_open else r_tiles.door) if r_tiles != null else fallback_idx
+		for cell in link["cells"]:
+			_set_theme_cell(r_layer, Vector2i(cell), r_tiles, r_idx, fallback_idx)
+	var cor_area: Dictionary = _area_by_key.get("corridor:%d" % int(link["corridor_idx"]), {})
+	if not cor_area.is_empty():
+		var c_tiles: RoomTiles = cor_area.get("tile_theme", null)
+		var c_layer: TileMapLayer = cor_area["tiles"]
+		var c_idx: int = (c_tiles.door_open if is_open else c_tiles.door) if c_tiles != null else fallback_idx
+		for cell in link["cells"]:
+			_set_theme_cell(c_layer, Vector2i(cell), c_tiles, c_idx, fallback_idx)
 
 
 func _nearest_area() -> Dictionary:
@@ -658,6 +715,7 @@ func _update_room_tracking(initial: bool) -> void:
 	if idx >= 0:
 		var entry: Dictionary = _layer.rooms[idx]
 		var inst: RoomInstance = entry["instance"]
+		var was_visited := _visited_rooms.has(idx)
 		_visited_rooms[idx] = true
 		if _hud != null:
 			_hud.set_current_room(_room_text(inst))
@@ -666,7 +724,8 @@ func _update_room_tracking(initial: bool) -> void:
 			_minimap.set_visited(_visited_rooms, _visited_corridors)
 		if not initial:
 			EventBus.room_entered.emit(inst.room_type, inst.is_boss, entry["cell"])
-			_flash_room_change()
+			if not was_visited:
+				_flash_room_change()
 	else:
 		if corridor_idx >= 0:
 			_visited_corridors[corridor_idx] = true

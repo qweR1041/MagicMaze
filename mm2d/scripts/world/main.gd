@@ -637,6 +637,15 @@ func _update_room_tracking(initial: bool) -> void:
 	if idx < 0:
 		corridor_idx = _layer.corridor_index_at_world(_player.global_position)
 
+	# 门洞切换迟滞：收紧门的触发范围，避免在门口边缘擦边即频繁切换
+	if not initial:
+		if _current_room_index >= 0 and idx < 0 and corridor_idx >= 0:
+			if _is_near_room_door_edge(_current_room_index, _player.global_position, 5.0):
+				return
+		elif _current_room_index < 0 and _current_corridor_index >= 0 and idx >= 0:
+			if _is_on_outer_door_lip(idx, _player.global_position, 5.0):
+				return
+
 	var room_changed := idx != _current_room_index
 	var corridor_changed := corridor_idx != _current_corridor_index
 	if not room_changed and not corridor_changed:
@@ -676,6 +685,50 @@ func _update_room_tracking(initial: bool) -> void:
 	_apply_visibility()
 	if not initial:
 		_snap_camera()
+
+
+## 玩家是否仍紧贴当前房间门洞外沿（未真正迈出门口）
+func _is_near_room_door_edge(room_idx: int, world_pos: Vector2, margin: float) -> bool:
+	if room_idx < 0 or room_idx >= _layer.rooms.size():
+		return false
+	var entry: Dictionary = _layer.rooms[room_idx]
+	var inst: RoomInstance = entry["instance"]
+	var offset: Vector2i = entry["offset"]
+	for local in inst.shape.door_cells.keys():
+		var wc: Vector2i = Vector2i(local) + offset
+		var rect := Rect2(Vector2(wc.x * TILE, wc.y * TILE), Vector2(TILE, TILE)).grow(margin)
+		if rect.has_point(world_pos):
+			return true
+	return false
+
+
+## 从走廊走向房间时，玩家若只踩在门格最外侧 margin 像素内则暂不切换
+func _is_on_outer_door_lip(room_idx: int, world_pos: Vector2, margin: float) -> bool:
+	if room_idx < 0 or room_idx >= _layer.rooms.size():
+		return false
+	var entry: Dictionary = _layer.rooms[room_idx]
+	var inst: RoomInstance = entry["instance"]
+	var offset: Vector2i = entry["offset"]
+	var cell := Vector2i(floori(world_pos.x / TILE), floori(world_pos.y / TILE))
+	var local := cell - offset
+	if not inst.shape.is_door(local):
+		return false
+	for door in inst.shape.doors:
+		var cells: Array = door["cells"]
+		if not cells.has(local):
+			continue
+		var side := int(door["side"])
+		var local_px := Vector2(world_pos.x - cell.x * TILE, world_pos.y - cell.y * TILE)
+		match side:
+			0:
+				return local_px.y < margin
+			1:
+				return local_px.x > TILE - margin
+			2:
+				return local_px.y > TILE - margin
+			_:
+				return local_px.x < margin
+	return false
 
 
 func _room_text(inst: RoomInstance) -> String:

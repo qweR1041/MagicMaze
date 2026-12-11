@@ -334,12 +334,17 @@ func _build_corridor_networks(rng: RandomNumberGenerator, catalog: RoomCatalog,
 		if kids.is_empty():
 			continue
 
-		# 一个网络最多 4 间房（父 + 3 个孩子）；多出来的孩子走两两连接
+		# 单孩子直接走对齐直连走廊，干净无多余拐弯
+		if kids.size() == 1:
+			_connect_pair_fallback(rng, catalog, Vector2i(parent), Vector2i(kids[0]))
+			continue
+
+		# 多孩子尝试构成 3~4 房枢纽走廊；若路径会穿房则回滚并改走两两对齐直连
 		var network_kids: Array = kids.slice(0, mini(3, kids.size()))
 		var leftover_kids: Array = kids.slice(3)
 
 		var built := false
-		for attempt in 6:
+		for attempt in 10:
 			# 记录每间房当前门数，失败时回滚，避免留下"通向虚空的门"
 			var snap: Dictionary = {}
 			for cell in [parent] + network_kids:
@@ -371,10 +376,13 @@ func _build_corridor_networks(rng: RandomNumberGenerator, catalog: RoomCatalog,
 			var door_rooms: Array = []
 			for i in doors.size():
 				door_rooms.append(Vector2i(parent) if i == 0 else Vector2i(network_kids[i - 1]))
-			var corridor_seed := hash("%d:net:%d:%d" % [seed_used, parent.x, parent.y])
+			var corridor_seed := hash("%d:net:%d:%d:%d" % [seed_used, parent.x, parent.y, attempt])
 			var corridor := CorridorGenerator.generate(
 				corridor_seed, doors, def, catalog.biomes, catalog.tile_themes
 			)
+			if _corridor_invades_rooms(corridor):
+				_revert_doors(snap)
+				continue
 			corridor.door_rooms = door_rooms
 			corridors.append(corridor)
 			built = true
@@ -431,9 +439,30 @@ func _trim_doors(shape: RoomShape, target: int) -> void:
 		shape.doors.pop_back()
 		for c in door["cells"]:
 			shape.door_cells.erase(c)
-		for c in door["corridor"]:
+		var added: Array = door.get("added_floor", door["corridor"])
+		for c in added:
 			shape.floor.erase(c)
 	RoomShapeGenerator._rebuild_walls(shape)
+
+
+## 校验走廊地板（除明确对接的门格外）是否侵入任何房间的地板或墙体
+func _corridor_invades_rooms(corridor: CorridorInstance) -> bool:
+	var door_set := {}
+	for cell in corridor.all_door_cells():
+		door_set[cell] = true
+	for entry in rooms:
+		var inst: RoomInstance = entry["instance"]
+		var offset: Vector2i = entry["offset"]
+		var wb := Rect2i(inst.shape.bounds.position + offset, inst.shape.bounds.size)
+		for cell in corridor.floor.keys():
+			if door_set.has(cell):
+				continue
+			if not wb.has_point(cell):
+				continue
+			var local: Vector2i = Vector2i(cell) - offset
+			if inst.shape.floor.has(local) or inst.shape.walls.has(local):
+				return true
+	return false
 
 
 ## 朝目标群方向给房间开一扇门；返回 {cells: 世界门格数组, side: 边}；失败返回 {}
@@ -457,14 +486,24 @@ func _carve_network_door(rng: RandomNumberGenerator, cell: Vector2i, targets: Ar
 		if not sides.has(s):
 			sides.append(s)
 
+	var dw := RoomShapeGenerator.DOOR_WIDTH
 	for side in sides:
 		var dim: int = inst.shape.bounds.size.x if (side == 0 or side == 2) \
 			else inst.shape.bounds.size.y
-		var k_hi := dim - 3
+		var k_hi := dim - 1 - dw
 		if k_hi < 1:
 			continue
+		# 多孩子枢纽时优先靠近共享空角，避免走廊拐弯穿房
+		var k_lo := 1
+		var k_max := k_hi
+		if targets.size() >= 2:
+			var ortho := dir_sum.x if (side == 0 or side == 2) else dir_sum.y
+			if ortho > 0:
+				k_lo = maxi(1, int(k_hi * 0.55))
+			elif ortho < 0:
+				k_max = mini(k_hi, maxi(1, int(k_hi * 0.45)))
 		for attempt in 8:
-			var k := rng.randi_range(1, k_hi)
+			var k := rng.randi_range(k_lo, k_max) if attempt < 5 else rng.randi_range(1, k_hi)
 			if RoomShapeGenerator.carve_door_at(inst.shape, side, k):
 				var local_cells: Array = inst.shape.doors[inst.shape.doors.size() - 1]["cells"]
 				var world_cells: Array = []
@@ -557,14 +596,14 @@ func _seal_orphan_doors() -> void:
 			else:
 				removed.append(door)
 
-		if removed.is_empty():
-			continue
-		for door in removed:
-			for c in door["cells"]:
-				inst.shape.door_cells.erase(c)
-			for c in door["corridor"]:
-				inst.shape.floor.erase(c)
-		inst.shape.doors = kept
+		if not removed.is_empty():
+			for door in removed:
+				for c in door["cells"]:
+					inst.shape.door_cells.erase(c)
+				var added: Array = door.get("added_floor", door["corridor"])
+				for c in added:
+					inst.shape.floor.erase(c)
+			inst.shape.doors = kept
 		RoomShapeGenerator._rebuild_walls(inst.shape)
 
 
@@ -596,21 +635,22 @@ func _connect_pair_fallback(rng: RandomNumberGenerator, catalog: RoomCatalog,
 		side_a = 2 if delta.y > 0 else 0
 		side_b = 0 if delta.y > 0 else 2
 
-	# 世界坐标上对齐的可用区间（门宽 2 格 → 切线下标 1..dim-3）
+	# 世界坐标上对齐的可用区间（按 DOOR_WIDTH 计算切线下标 1..dim-1-dw）
+	var dw := RoomShapeGenerator.DOOR_WIDTH
 	var lo: int
 	var hi: int
 	if delta.x != 0:
 		var a_lo: int = off_a.y + by_a.y + 1
-		var a_hi: int = off_a.y + by_a.y + dim_a.y - 3
+		var a_hi: int = off_a.y + by_a.y + dim_a.y - 1 - dw
 		var b_lo: int = off_b.y + by_b.y + 1
-		var b_hi: int = off_b.y + by_b.y + dim_b.y - 3
+		var b_hi: int = off_b.y + by_b.y + dim_b.y - 1 - dw
 		lo = maxi(a_lo, b_lo)
 		hi = mini(a_hi, b_hi)
 	else:
 		var a_lo: int = off_a.x + by_a.x + 1
-		var a_hi: int = off_a.x + by_a.x + dim_a.x - 3
+		var a_hi: int = off_a.x + by_a.x + dim_a.x - 1 - dw
 		var b_lo: int = off_b.x + by_b.x + 1
-		var b_hi: int = off_b.x + by_b.x + dim_b.x - 3
+		var b_hi: int = off_b.x + by_b.x + dim_b.x - 1 - dw
 		lo = maxi(a_lo, b_lo)
 		hi = mini(a_hi, b_hi)
 	if hi < lo:
@@ -652,6 +692,10 @@ func _connect_pair_fallback(rng: RandomNumberGenerator, catalog: RoomCatalog,
 		var corridor := CorridorGenerator.generate(
 			corridor_seed, doors, corridor_def, catalog.biomes, catalog.tile_themes
 		)
+		if attempt < 18 and _corridor_invades_rooms(corridor):
+			_trim_doors(inst_a.shape, snap_a)
+			_trim_doors(inst_b.shape, snap_b)
+			continue
 		corridor.door_rooms = [a, b]
 		corridors.append(corridor)
 		return

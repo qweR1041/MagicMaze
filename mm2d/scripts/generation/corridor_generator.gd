@@ -12,7 +12,7 @@ extends RefCounted
 
 const MAX_PLACE_TRIES := 220
 const ARM_WIDTH := 3
-const HUB_RADIUS := 2
+const HUB_RADIUS := 1
 const DOOR_ARM_LEN := 4
 
 static func generate(seed: int, doors: Array, def: CorridorDef,
@@ -48,7 +48,7 @@ static func generate(seed: int, doors: Array, def: CorridorDef,
 	hub = Vector2i(roundi(float(hub.x) / exits.size()), roundi(float(hub.y) / exits.size()))
 	inst.junction = hub
 
-	# 2) 每扇门 → 枢纽 的正交折线
+	# 2) 每扇门外侧第 1 格 → 枢纽 的正交折线（不向房间内部回侵）
 	inst.centerlines = []
 	var path_cells: Array = []
 	for i in doors.size():
@@ -56,22 +56,28 @@ static func generate(seed: int, doors: Array, def: CorridorDef,
 		var cells: Array = door["cells"]
 		var mid: Vector2i = cells[cells.size() / 2]
 		var out_dir := _out_dir(int(door["side"]))
-		var line := _orthogonal_path(mid, out_dir, hub, DOOR_ARM_LEN)
+		var mouth_start := mid + out_dir
+		var line := _orthogonal_path(mouth_start, out_dir, hub, maxi(1, DOOR_ARM_LEN - 1))
 		inst.centerlines.append(line)
 		for cell in line:
 			path_cells.append(cell)
 
-	# 3) 地板：路径 3 格宽 + 枢纽方区
+	# 3) 地板：路径 3 格宽 + 枢纽区（2 房走廊用 3×3，3~4 房路口用 5×5）
 	var floor_cells := {}
 	for cell in path_cells:
 		_put_cross(floor_cells, Vector2i(cell), ARM_WIDTH)
-	for dx in range(-HUB_RADIUS, HUB_RADIUS + 1):
-		for dy in range(-HUB_RADIUS, HUB_RADIUS + 1):
+	var hub_r := HUB_RADIUS
+	for dx in range(-hub_r, hub_r + 1):
+		for dy in range(-hub_r, hub_r + 1):
 			floor_cells[hub + Vector2i(dx, dy)] = true
-	# 门格本身一定要算地板（和房间门洞对齐）
-	for group in inst.door_groups:
-		for cell in group:
-			floor_cells[Vector2i(cell)] = true
+	# 每扇门外沿 2 格对齐走廊口 + 门格本身算地板（且不回侵门内侧）
+	for door in doors:
+		var out_dir := _out_dir(int(door["side"]))
+		for c in door["cells"]:
+			var vc := Vector2i(c)
+			floor_cells[vc] = true
+			floor_cells[vc + out_dir] = true
+			floor_cells[vc + out_dir * 2] = true
 	inst.floor = floor_cells
 
 	# 4) 墙（之后 LayerLayout 会剔除房间地板，避免堵门）

@@ -375,6 +375,25 @@ func _run_all() -> void:
 	_check(wall_on_room_floor == 0,
 		"seam: corridor walls never block room floor (%d)" % wall_on_room_floor)
 
+	# 走廊地板（除门格外）不得侵入任何房间内部或墙体，且门宽收紧为 2 格
+	var invaded_corridors := 0
+	var oversized_doors := 0
+	for s in 12:
+		var l := LayerLayout.build(7100 + s, 0, RoomShape.SizeClass.MEDIUM, catalog)
+		for corridor in l.corridors:
+			if l._corridor_invades_rooms(corridor):
+				invaded_corridors += 1
+		for entry in l.rooms:
+			var inst: RoomInstance = entry["instance"]
+			for door in inst.shape.doors:
+				if door["cells"].size() != RoomShapeGenerator.DOOR_WIDTH:
+					oversized_doors += 1
+	_check(invaded_corridors == 0,
+		"seam: corridors never invade room interior or walls (%d)" % invaded_corridors)
+	_check(oversized_doors == 0,
+		"seam: all doors match tightened DOOR_WIDTH=%d (%d bad)" % [
+			RoomShapeGenerator.DOOR_WIDTH, oversized_doors])
+
 	var second := LayerLayout.build(2024, 1, RoomShape.SizeClass.MEDIUM, catalog)
 	_check(second.boss_cells.size() == 2,
 		"layer 2: boss count increases (%d)" % second.boss_cells.size())

@@ -14,18 +14,20 @@ const MARGIN := 2
 const MIN_HEIGHT := 4
 const MIN_WIDTH := 6
 const MAX_ATTEMPTS := 8
-const DOOR_WIDTH := 3
+const DOOR_WIDTH := 2
 
 
 static func generate(seed: int, size_class: int, door_min: int, door_max: int) -> RoomShape:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 
+	var want_doors := door_max > 0
 	for attempt in MAX_ATTEMPTS:
 		var shape := _make_floor(rng, size_class)
-		_carve_doors(rng, shape, door_min, door_max)
+		if want_doors:
+			_carve_doors(rng, shape, door_min, door_max)
 		_rebuild_walls(shape)
-		if shape.doors.is_empty():
+		if want_doors and shape.doors.is_empty():
 			continue
 		if shape.floor_area() >= int(RoomShape.MIN_FLOOR[size_class]):
 			return shape
@@ -36,7 +38,8 @@ static func generate(seed: int, size_class: int, door_min: int, door_max: int) -
 	var dims: Vector2i = RoomShape.SIZE_DIMS[size_class]
 	fallback.bounds = Rect2i(Vector2i(-dims.x / 2, -dims.y / 2), dims)
 	_fill_rectangle(fallback)
-	_carve_doors(rng, fallback, door_min, door_max)
+	if want_doors:
+		_carve_doors(rng, fallback, door_min, door_max)
 	_rebuild_walls(fallback)
 	return fallback
 
@@ -176,15 +179,19 @@ static func carve_door_at(shape: RoomShape, side: int, start: int) -> bool:
 	if start_hi < start_lo or start < start_lo or start > start_hi:
 		return false
 
+	# 避免两扇门在同一条边上贴在一起拼成超大门口
+	for pad in range(-1, DOOR_WIDTH + 1):
+		var check_cell := _edge_cell(b, side, start + pad)
+		if shape.door_cells.has(check_cell):
+			return false
+
 	var lane_origins: Array[Vector2i] = []
 	var steps: Array[int] = []
 	for w in DOOR_WIDTH:
 		var origin := _edge_cell(b, side, start + w)
-		if shape.door_cells.has(origin):
-			return false
 		var step := 0
 		var found := -1
-		while step < 12:
+		while step < 8:
 			var cell: Vector2i = origin - out_dir * step
 			if not _in_bounds(b, cell):
 				break
@@ -202,6 +209,7 @@ static func carve_door_at(shape: RoomShape, side: int, start: int) -> bool:
 		max_step = maxi(max_step, s)
 
 	var corridor: Array[Vector2i] = []
+	var added_floor: Array[Vector2i] = []
 	var door_cells: Array[Vector2i] = []
 	for w in DOOR_WIDTH:
 		var origin: Vector2i = lane_origins[w]
@@ -209,6 +217,8 @@ static func carve_door_at(shape: RoomShape, side: int, start: int) -> bool:
 			var cell: Vector2i = origin - out_dir * step
 			if not _in_bounds(b, cell):
 				continue
+			if not shape.floor.has(cell):
+				added_floor.append(cell)
 			shape.floor[cell] = true
 			corridor.append(cell)
 			if step == 0:
@@ -219,7 +229,13 @@ static func carve_door_at(shape: RoomShape, side: int, start: int) -> bool:
 
 	for cell in door_cells:
 		shape.door_cells[cell] = true
-	shape.doors.append({"side": side, "cells": door_cells, "corridor": corridor})
+	shape.doors.append({
+		"side": side,
+		"cells": door_cells,
+		"corridor": corridor,
+		"added_floor": added_floor,
+	})
+	_rebuild_walls(shape)
 	return true
 
 

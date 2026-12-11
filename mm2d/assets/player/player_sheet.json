@@ -1,0 +1,271 @@
+{
+  "name": "提灯移魂者 (Soul-Lantern Keeper)",
+  "sprite_sheet": "player_sheet.png",
+  "sheet_size": [
+    96,
+    384
+  ],
+  "cell_size": [
+    16,
+    24
+  ],
+  "hframes": 6,
+  "vframes": 16,
+  "anchor": "bottom-center",
+  "anchor_px": [
+    8,
+    24
+  ],
+  "foot_collider_px": [
+    10,
+    8
+  ],
+  "glow_texture": "soul_lantern_glow.png",
+  "godot_import_settings": {
+    "texture_filter": "Nearest (CanvasItem -> Texture -> Filter)",
+    "mipmaps": false,
+    "compression": "Lossless"
+  },
+  "animations": {
+    "idle_down": {
+      "label": "待机 · 下",
+      "row": 0,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true,
+      "strip": "strips/player_idle_down.png",
+      "frame_files": [
+        "frames/player_idle_down_00.png",
+        "frames/player_idle_down_01.png",
+        "frames/player_idle_down_02.png",
+        "frames/player_idle_down_03.png"
+      ]
+    },
+    "idle_up": {
+      "label": "待机 · 上",
+      "row": 1,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true,
+      "strip": "strips/player_idle_up.png",
+      "frame_files": [
+        "frames/player_idle_up_00.png",
+        "frames/player_idle_up_01.png",
+        "frames/player_idle_up_02.png",
+        "frames/player_idle_up_03.png"
+      ]
+    },
+    "idle_right": {
+      "label": "待机 · 右",
+      "row": 2,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true,
+      "strip": "strips/player_idle_right.png",
+      "frame_files": [
+        "frames/player_idle_right_00.png",
+        "frames/player_idle_right_01.png",
+        "frames/player_idle_right_02.png",
+        "frames/player_idle_right_03.png"
+      ]
+    },
+    "idle_left": {
+      "label": "待机 · 左",
+      "row": 3,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true,
+      "strip": "strips/player_idle_left.png",
+      "frame_files": [
+        "frames/player_idle_left_00.png",
+        "frames/player_idle_left_01.png",
+        "frames/player_idle_left_02.png",
+        "frames/player_idle_left_03.png"
+      ]
+    },
+    "run_down": {
+      "label": "跑步 · 下",
+      "row": 4,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": true,
+      "strip": "strips/player_run_down.png",
+      "frame_files": [
+        "frames/player_run_down_00.png",
+        "frames/player_run_down_01.png",
+        "frames/player_run_down_02.png",
+        "frames/player_run_down_03.png",
+        "frames/player_run_down_04.png",
+        "frames/player_run_down_05.png"
+      ]
+    },
+    "run_up": {
+      "label": "跑步 · 上",
+      "row": 5,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": true,
+      "strip": "strips/player_run_up.png",
+      "frame_files": [
+        "frames/player_run_up_00.png",
+        "frames/player_run_up_01.png",
+        "frames/player_run_up_02.png",
+        "frames/player_run_up_03.png",
+        "frames/player_run_up_04.png",
+        "frames/player_run_up_05.png"
+      ]
+    },
+    "run_right": {
+      "label": "跑步 · 右",
+      "row": 6,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": true,
+      "strip": "strips/player_run_right.png",
+      "frame_files": [
+        "frames/player_run_right_00.png",
+        "frames/player_run_right_01.png",
+        "frames/player_run_right_02.png",
+        "frames/player_run_right_03.png",
+        "frames/player_run_right_04.png",
+        "frames/player_run_right_05.png"
+      ]
+    },
+    "run_left": {
+      "label": "跑步 · 左",
+      "row": 7,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": true,
+      "strip": "strips/player_run_left.png",
+      "frame_files": [
+        "frames/player_run_left_00.png",
+        "frames/player_run_left_01.png",
+        "frames/player_run_left_02.png",
+        "frames/player_run_left_03.png",
+        "frames/player_run_left_04.png",
+        "frames/player_run_left_05.png"
+      ]
+    },
+    "roll_down": {
+      "label": "翻滚 · 下",
+      "row": 8,
+      "frames": 5,
+      "fps": 12.0,
+      "loop": false,
+      "strip": "strips/player_roll_down.png",
+      "frame_files": [
+        "frames/player_roll_down_00.png",
+        "frames/player_roll_down_01.png",
+        "frames/player_roll_down_02.png",
+        "frames/player_roll_down_03.png",
+        "frames/player_roll_down_04.png"
+      ]
+    },
+    "roll_up": {
+      "label": "翻滚 · 上",
+      "row": 9,
+      "frames": 5,
+      "fps": 12.0,
+      "loop": false,
+      "strip": "strips/player_roll_up.png",
+      "frame_files": [
+        "frames/player_roll_up_00.png",
+        "frames/player_roll_up_01.png",
+        "frames/player_roll_up_02.png",
+        "frames/player_roll_up_03.png",
+        "frames/player_roll_up_04.png"
+      ]
+    },
+    "roll_right": {
+      "label": "翻滚 · 右",
+      "row": 10,
+      "frames": 5,
+      "fps": 12.0,
+      "loop": false,
+      "strip": "strips/player_roll_right.png",
+      "frame_files": [
+        "frames/player_roll_right_00.png",
+        "frames/player_roll_right_01.png",
+        "frames/player_roll_right_02.png",
+        "frames/player_roll_right_03.png",
+        "frames/player_roll_right_04.png"
+      ]
+    },
+    "roll_left": {
+      "label": "翻滚 · 左",
+      "row": 11,
+      "frames": 5,
+      "fps": 12.0,
+      "loop": false,
+      "strip": "strips/player_roll_left.png",
+      "frame_files": [
+        "frames/player_roll_left_00.png",
+        "frames/player_roll_left_01.png",
+        "frames/player_roll_left_02.png",
+        "frames/player_roll_left_03.png",
+        "frames/player_roll_left_04.png"
+      ]
+    },
+    "slash_down": {
+      "label": "挥砍 · 下",
+      "row": 12,
+      "frames": 5,
+      "fps": 12.0,
+      "loop": false,
+      "strip": "strips/player_slash_down.png",
+      "frame_files": [
+        "frames/player_slash_down_00.png",
+        "frames/player_slash_down_01.png",
+        "frames/player_slash_down_02.png",
+        "frames/player_slash_down_03.png",
+        "frames/player_slash_down_04.png"
+      ]
+    },
+    "slash_up": {
+      "label": "挥砍 · 上",
+      "row": 13,
+      "frames": 5,
+      "fps": 12.0,
+      "loop": false,
+      "strip": "strips/player_slash_up.png",
+      "frame_files": [
+        "frames/player_slash_up_00.png",
+        "frames/player_slash_up_01.png",
+        "frames/player_slash_up_02.png",
+        "frames/player_slash_up_03.png",
+        "frames/player_slash_up_04.png"
+      ]
+    },
+    "slash_right": {
+      "label": "挥砍 · 右",
+      "row": 14,
+      "frames": 5,
+      "fps": 12.0,
+      "loop": false,
+      "strip": "strips/player_slash_right.png",
+      "frame_files": [
+        "frames/player_slash_right_00.png",
+        "frames/player_slash_right_01.png",
+        "frames/player_slash_right_02.png",
+        "frames/player_slash_right_03.png",
+        "frames/player_slash_right_04.png"
+      ]
+    },
+    "slash_left": {
+      "label": "挥砍 · 左",
+      "row": 15,
+      "frames": 5,
+      "fps": 12.0,
+      "loop": false,
+      "strip": "strips/player_slash_left.png",
+      "frame_files": [
+        "frames/player_slash_left_00.png",
+        "frames/player_slash_left_01.png",
+        "frames/player_slash_left_02.png",
+        "frames/player_slash_left_03.png",
+        "frames/player_slash_left_04.png"
+      ]
+    }
+  }
+}

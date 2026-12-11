@@ -768,6 +768,47 @@ func _run_all() -> void:
 	_check(Inventory.item_entries().size() > 0, "inventory: item entries non-empty")
 	_check(Inventory.material_entries().size() > 0, "inventory: material entries non-empty")
 
+	# --- 12. 主角贴图与四向动画 ---
+	var body_node := player.get_node_or_null("Body") as AnimatedSprite2D
+	_check(body_node != null and body_node.sprite_frames != null,
+		"player: AnimatedSprite2D body loaded")
+	if body_node != null and body_node.sprite_frames != null:
+		var missing_anims := 0
+		for prefix in ["idle", "run", "roll", "slash"]:
+			for dir_name in ["down", "up", "left", "right"]:
+				if not body_node.sprite_frames.has_animation(StringName("%s_%s" % [prefix, dir_name])):
+					missing_anims += 1
+		_check(missing_anims == 0, "player: all 16 directional animations present (%d missing)" % missing_anims)
+
+		player.use_mouse_aim = false
+		player.velocity = Vector2.ZERO
+		player._roll_time_left = 0.0
+		player._roll_cd_left = 0.0
+		player._phase = Player2D.Phase.NONE
+		player._attack = null
+
+		player.aim_dir = Vector2.UP
+		player._update_animation()
+		_check(player.current_anim_name() == &"idle_up", "player: idle_up on facing up")
+
+		player.velocity = Vector2(-80, 0)
+		player._update_animation()
+		_check(player.current_anim_name() == &"run_left", "player: run_left on moving left")
+
+		player.velocity = Vector2.ZERO
+		player.aim_dir = Vector2.RIGHT
+		player._try_attack(false)
+		_check(player.current_anim_name() == &"slash_right", "player: slash_right on attack")
+
+		player._phase = Player2D.Phase.NONE
+		player._attack = null
+		player.aim_dir = Vector2.DOWN
+		player._try_roll()
+		_check(player.current_anim_name() == &"roll_down", "player: roll_down on roll")
+
+	var glow_node := player.get_node_or_null("LanternGlow") as Sprite2D
+	_check(glow_node != null and glow_node.texture != null, "player: soul lantern glow loaded")
+
 
 # ---------------------------------------------------------------- 外形专项检查
 

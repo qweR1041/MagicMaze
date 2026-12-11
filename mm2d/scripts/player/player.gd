@@ -10,10 +10,18 @@ extends CharacterBody2D
 ##   - 8 向自由移动 + 鼠标瞄准（twin-stick 手感，比以撒的 4 向更适合近战）
 ##   - 挥砍是「朝瞄准方向的扇形判定」，不再依赖 3D Area3D
 ##   - 光照用 PointLight2D（后面接 SAN / 黑暗房间）
+##   - 主角贴图：16×24 提灯移魂者（AnimatedSprite2D 四向待机/跑步/翻滚/挥砍 + 胸前魂灯微光）
 
 enum Phase { NONE, WINDUP, ACTIVE, RECOVERY }
 
-const TEX_PLAYER := "res://assets/sprites/characters/player_wizard.png"
+const PLAYER_FRAMES := "res://assets/player/player_sprite_frames.tres"
+const TEX_LANTERN_GLOW := "res://assets/player/soul_lantern_glow.png"
+const TEX_PLAYER_FALLBACK := "res://assets/sprites/characters/player_wizard.png"
+
+const COLOR_LANTERN_NORMAL := Color(0.50, 0.91, 0.92)     # #7fe7ea 魂火青
+const COLOR_LANTERN_FLASH := Color(0.85, 0.99, 1.0)       # #d9fdff 施法/照明白青
+const COLOR_LANTERN_LOW_SAN := Color(0.62, 0.48, 0.85)    # #9d7bd8 低 SAN 紫
+const COLOR_LANTERN_LOW_HP := Color(0.78, 0.28, 0.32)     # 低 HP 暗红
 
 @export_group("Movement")
 @export var walk_speed: float = 140.0
@@ -71,6 +79,13 @@ var _roll_dir: Vector2 = Vector2.ZERO
 var _spawn_point: Vector2
 var _light: PointLight2D
 var _light_boost_time: float = 0.0
+var _cast_flash_time: float = 0.0
+
+var _anim: AnimatedSprite2D = null
+var _fallback_sprite: Sprite2D = null
+var _lantern_glow: Sprite2D = null
+var _facing: String = "down"
+var _anim_clock: float = 0.0
 
 
 func _ready() -> void:
@@ -83,24 +98,21 @@ func _ready() -> void:
 	collision_mask = 1
 	z_index = 1
 
+	# 脚部小碰撞体（约 11×11，与 16×24 bottom-center 锚点对齐，不卡门洞）
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
-	circle.radius = 7.0
+	circle.radius = 5.5
 	shape.shape = circle
 	add_child(shape)
 
-	# 角色精灵（CC0；缺失时 _draw 里会画一个占位圆）
-	var sprite := Sprite2D.new()
-	sprite.name = "Body"
-	if ResourceLoader.exists(TEX_PLAYER):
-		sprite.texture = load(TEX_PLAYER)
-	add_child(sprite)
+	_build_visuals()
 
 	_light = PointLight2D.new()
+	_light.position = Vector2(0, -9)
 	_light.texture = _make_radial_light_texture()
 	_light.texture_scale = 2.0
 	_light.energy = 1.1
-	_light.color = Color(1.0, 0.86, 0.62)
+	_light.color = COLOR_LANTERN_NORMAL
 	add_child(_light)
 
 	if knife_def == null:
@@ -113,6 +125,44 @@ func _ready() -> void:
 	_weapons = [knife_def, staff_def]
 	_equip(0)
 	EventBus.player_health_changed.emit(health, max_health)
+
+
+func _build_visuals() -> void:
+	# 优先加载 16×24 四向动画 SpriteFrames；缺失时自动回退到单帧或纯色圆
+	if ResourceLoader.exists(PLAYER_FRAMES):
+		var frames := load(PLAYER_FRAMES) as SpriteFrames
+		if frames != null:
+			_anim = AnimatedSprite2D.new()
+			_anim.name = "Body"
+			_anim.sprite_frames = frames
+			_anim.centered = true
+			_anim.offset = Vector2(0, -12)  # bottom-center (8, 24) 对齐脚底原点
+			_anim.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			add_child(_anim)
+			if frames.has_animation(&"idle_down"):
+				_anim.play(&"idle_down")
+
+	if _anim == null:
+		_fallback_sprite = Sprite2D.new()
+		_fallback_sprite.name = "Body"
+		if ResourceLoader.exists(TEX_PLAYER_FALLBACK):
+			_fallback_sprite.texture = load(TEX_PLAYER_FALLBACK) as Texture2D
+		add_child(_fallback_sprite)
+
+	# 胸前魂灯自发光叠加层（8×8，加法混合，随状态变色/随朝向显隐）
+	if ResourceLoader.exists(TEX_LANTERN_GLOW):
+		var glow_tex := load(TEX_LANTERN_GLOW) as Texture2D
+		if glow_tex != null:
+			_lantern_glow = Sprite2D.new()
+			_lantern_glow.name = "LanternGlow"
+			_lantern_glow.texture = glow_tex
+			_lantern_glow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			_lantern_glow.position = Vector2(0, -9)
+			_lantern_glow.z_index = 1
+			var mat := CanvasItemMaterial.new()
+			mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+			_lantern_glow.material = mat
+			add_child(_lantern_glow)
 
 
 func _make_radial_light_texture() -> GradientTexture2D:
@@ -171,13 +221,62 @@ func _tick_vitals(delta: float) -> void:
 	for i in spell_cooldowns.size():
 		spell_cooldowns[i] = maxf(spell_cooldowns[i] - delta, 0.0)
 
+	if _light_boost_time > 0.0:
+		_light_boost_time = maxf(_light_boost_time - delta, 0.0)
+	if _cast_flash_time > 0.0:
+		_cast_flash_time = maxf(_cast_flash_time - delta, 0.0)
+
+	_update_lantern_light()
+
+
+func _update_lantern_light() -> void:
+	var boosted := _light_boost_time > 0.0
+	var flashing := _cast_flash_time > 0.0
+	var hp_ratio := health / maxf(max_health, 1.0)
+	var san_ratio := san / maxf(max_san, 1.0)
+
+	var tint := COLOR_LANTERN_NORMAL
+	var scale_val := 2.0
+	var energy_val := 1.1
+
+	if boosted or flashing:
+		tint = COLOR_LANTERN_FLASH
+		scale_val = 3.4 if boosted else 2.5
+		energy_val = 2.0 if boosted else 1.5
+	elif hp_ratio < 0.35:
+		tint = COLOR_LANTERN_LOW_HP
+		scale_val = 1.4
+		energy_val = 0.75
+	elif san_ratio < 0.35:
+		tint = COLOR_LANTERN_LOW_SAN
+		scale_val = 1.8
+		energy_val = 0.95
+
 	if _light != null:
-		var boosted := _light_boost_time > 0.0
-		_light.texture_scale = 3.4 if boosted else 2.0
-		_light.energy = 2.0 if boosted else 1.1
-		_light.color = Color(1.0, 0.98, 0.8) if boosted else Color(1.0, 0.86, 0.62)
-		if boosted:
-			_light_boost_time = maxf(_light_boost_time - delta, 0.0)
+		_light.texture_scale = scale_val
+		_light.energy = energy_val
+		_light.color = tint
+
+	if _lantern_glow != null:
+		var bob := sin(_anim_clock * 4.5) * 0.6
+		match _facing:
+			"up":
+				# 背对镜头时灯被身体遮住，仅留微弱透光
+				_lantern_glow.visible = true
+				_lantern_glow.position = Vector2(0, -6.0 + bob)
+				_lantern_glow.modulate = Color(tint.r, tint.g, tint.b, 0.25)
+			"left":
+				_lantern_glow.visible = true
+				_lantern_glow.position = Vector2(-3.0, -9.0 + bob)
+				_lantern_glow.modulate = Color(tint.r, tint.g, tint.b, 0.85)
+			"right":
+				_lantern_glow.visible = true
+				_lantern_glow.position = Vector2(3.0, -9.0 + bob)
+				_lantern_glow.modulate = Color(tint.r, tint.g, tint.b, 0.85)
+			_:
+				_lantern_glow.visible = true
+				_lantern_glow.position = Vector2(0.0, -9.0 + bob)
+				_lantern_glow.modulate = Color(tint.r, tint.g, tint.b, 0.9)
 
 
 func _read_actions() -> void:
@@ -238,6 +337,7 @@ func cast_slot(index: int) -> bool:
 
 	mana -= spell.mana_cost
 	spell_cooldowns[index] = spell.cooldown
+	_cast_flash_time = 0.25
 	_apply_spell(spell)
 	EventBus.attack_started.emit(spell.id, false)
 	return true
@@ -316,6 +416,7 @@ func _try_roll() -> void:
 	_roll_dir = input.normalized() if input.length_squared() > 0.001 else aim_dir
 	_roll_time_left = roll_duration
 	_roll_cd_left = roll_cooldown
+	_play_oneshot("roll", _roll_dir, roll_duration)
 	EventBus.roll_started.emit()
 
 
@@ -343,6 +444,8 @@ func _try_attack(heavy: bool) -> void:
 	_phase = Phase.WINDUP
 	_phase_time = 0.0
 	_hit_targets.clear()
+	var total_dur := _attack.windup + _attack.active + _attack.recovery
+	_play_oneshot("slash", aim_dir, total_dur)
 	EventBus.attack_started.emit(_attack.id, heavy)
 
 
@@ -389,6 +492,7 @@ func _do_melee_hit() -> void:
 
 
 func _cast_bolt() -> void:
+	_cast_flash_time = 0.20
 	var bolt := SpellBolt.new()
 	bolt.damage = _attack.damage
 	bolt.speed = _attack.projectile_speed
@@ -425,36 +529,91 @@ func _respawn() -> void:
 	EventBus.player_health_changed.emit(health, max_health)
 
 
-# ---------------------------------------------------------------- 表现 / 调试
+# ---------------------------------------------------------------- 动画 / 表现 / 调试
 
-func _process(_delta: float) -> void:
-	var sprite := get_node_or_null("Body") as Sprite2D
-	if sprite != null:
-		sprite.modulate.a = 0.55 if _roll_time_left > 0.0 else 1.0
+func _process(delta: float) -> void:
+	_anim_clock += delta
+	_update_animation()
+	if _anim != null:
+		_anim.modulate.a = 0.65 if _roll_time_left > 0.0 else 1.0
+	elif _fallback_sprite != null:
+		_fallback_sprite.modulate.a = 0.55 if _roll_time_left > 0.0 else 1.0
 	queue_redraw()
 
 
+func _dir_to_cardinal(dir: Vector2) -> String:
+	if dir.length_squared() < 0.0001:
+		return _facing
+	if absf(dir.x) >= absf(dir.y):
+		return "right" if dir.x >= 0.0 else "left"
+	return "down" if dir.y >= 0.0 else "up"
+
+
+func _play_oneshot(prefix: String, dir: Vector2, target_duration: float) -> void:
+	_facing = _dir_to_cardinal(dir)
+	if _anim == null or _anim.sprite_frames == null:
+		return
+	var anim_name := StringName("%s_%s" % [prefix, _facing])
+	if not _anim.sprite_frames.has_animation(anim_name):
+		return
+	var frame_count := _anim.sprite_frames.get_frame_count(anim_name)
+	var base_fps := _anim.sprite_frames.get_animation_speed(anim_name)
+	if frame_count > 0 and base_fps > 0.0 and target_duration > 0.02:
+		_anim.speed_scale = (float(frame_count) / base_fps) / target_duration
+	else:
+		_anim.speed_scale = 1.0
+	_anim.animation = anim_name
+	_anim.frame = 0
+	_anim.play(anim_name)
+
+
+func _update_animation() -> void:
+	if _roll_time_left > 0.0:
+		_facing = _dir_to_cardinal(_roll_dir)
+		return
+	if _phase != Phase.NONE and _attack != null:
+		_facing = _dir_to_cardinal(aim_dir)
+		return
+
+	var moving := velocity.length_squared() > 16.0
+	_facing = _dir_to_cardinal(velocity if moving else aim_dir)
+	var anim_name := StringName("%s_%s" % ["run" if moving else "idle", _facing])
+	if _anim == null or _anim.sprite_frames == null:
+		return
+	if not _anim.sprite_frames.has_animation(anim_name):
+		return
+	_anim.speed_scale = 1.0
+	if _anim.animation != anim_name or not _anim.is_playing():
+		_anim.play(anim_name)
+
+
+func current_anim_name() -> StringName:
+	if _anim != null:
+		return _anim.animation
+	return &""
+
+
 func _draw() -> void:
-	# 影子
-	draw_circle(Vector2(0, 8), 5.0, Color(0, 0, 0, 0.30))
+	# 脚底影子（16×24 bottom-center 对齐到原点）
+	draw_circle(Vector2(0, 0), 5.0, Color(0, 0, 0, 0.32))
 
 	# 精灵缺失时的占位
-	var sprite := get_node_or_null("Body") as Sprite2D
-	if sprite != null and sprite.texture == null:
-		draw_circle(Vector2.ZERO, 7.0, Color(0.62, 0.78, 1.0))
-		draw_circle(Vector2.ZERO, 3.0, Color(0.15, 0.18, 0.25))
+	if _anim == null and (_fallback_sprite == null or _fallback_sprite.texture == null):
+		draw_circle(Vector2(0, -8), 7.0, Color(0.62, 0.78, 1.0))
+		draw_circle(Vector2(0, -8), 3.0, Color(0.15, 0.18, 0.25))
 
-	# 朝向指示（画在角色外侧，避免被精灵盖住）
+	# 朝向指示（以躯干高度为圆心，避免压住脚部）
+	var torso := Vector2(0, -8)
 	var weapon_color := Color(0.95, 0.95, 1.0)
 	if _current != null and _current.kind == WeaponDef.Kind.STAFF:
 		weapon_color = Color(1.0, 0.75, 0.35)
-	draw_line(aim_dir * 9.0, aim_dir * 20.0, weapon_color, 2.0)
+	draw_line(torso + aim_dir * 9.0, torso + aim_dir * 18.0, weapon_color, 1.5)
 
 	# 挥砍弧线
 	if _phase == Phase.ACTIVE and _attack != null and _attack.kind == WeaponDef.Kind.MELEE:
 		var half := deg_to_rad(melee_arc_deg * 0.5)
-		draw_arc(Vector2.ZERO, melee_reach, aim_dir.angle() - half, aim_dir.angle() + half,
-			18, Color(1.0, 0.92, 0.55, 0.9), 3.0)
+		draw_arc(torso, melee_reach, aim_dir.angle() - half, aim_dir.angle() + half,
+			18, Color(1.0, 0.92, 0.55, 0.9), 2.5)
 
 
 func phase_name() -> String:
@@ -475,6 +634,6 @@ func get_debug_lines() -> PackedStringArray:
 	lines.append("SAN  %5.1f / %.0f" % [san, max_san])
 	lines.append("MP   %5.1f / %.0f" % [mana, max_mana])
 	lines.append("武器 %s" % (_current.display_name if _current != null else "-"))
-	lines.append("动作 %s" % phase_name())
+	lines.append("动作 %s (%s)" % [phase_name(), String(current_anim_name())])
 	lines.append("翻滚CD %4.2fs%s" % [_roll_cd_left, "  [无敌帧]" if is_rolling_invulnerable() else ""])
 	return lines

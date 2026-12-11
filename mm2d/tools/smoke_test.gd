@@ -475,6 +475,21 @@ func _run_all() -> void:
 	# --- 9. 整局：多层生成 + Boss 事件 ---
 	var run := DungeonRun.build(555, 3, RoomShape.SizeClass.MEDIUM, catalog)
 	_check(run.layers.size() == 3, "run: layer count adjustable (%d)" % run.layers.size())
+	var min_rooms_ok := true
+	var growing_rooms_ok := true
+	var prev_rooms := 0
+	for l in run.layers:
+		if l.rooms.size() < LayerLayout.MIN_ROOMS_PER_LAYER:
+			min_rooms_ok = false
+		if prev_rooms > 0 and l.rooms.size() <= prev_rooms:
+			growing_rooms_ok = false
+		prev_rooms = l.rooms.size()
+	_check(min_rooms_ok, "run: every layer has >= 20 rooms (%d/%d/%d)" % [
+		run.layers[0].rooms.size(), run.layers[1].rooms.size(), run.layers[2].rooms.size()])
+	_check(growing_rooms_ok, "run: room count increases with layer depth (%d < %d < %d)" % [
+		run.layers[0].rooms.size(), run.layers[1].rooms.size(), run.layers[2].rooms.size()])
+	var small_l1 := LayerLayout.build(555, 0, RoomShape.SizeClass.SMALL, catalog)
+	_check(small_l1.rooms.size() >= 20, "run: even SMALL layer 1 has >= 20 rooms (%d)" % small_l1.rooms.size())
 	var run_short := DungeonRun.build(555, 2, RoomShape.SizeClass.MEDIUM, catalog)
 	_check(run_short.layers.size() == 2, "run: layer count parameter works")
 	var boss_event_ok := true

@@ -784,7 +784,7 @@ func _fit_camera() -> void:
 	var world_w := float(b.size.x) * TILE
 	var world_h := float(b.size.y) * TILE
 	var zoom := minf(VIEW_W / world_w, VIEW_H / world_h) * 0.94
-	zoom = clampf(zoom, 0.12, 1.0)
+	zoom = clampf(zoom, 0.06, 1.0)
 	_camera.zoom = Vector2(zoom, zoom)
 	_camera.position = Vector2(
 		(b.position.x + b.size.x * 0.5) * TILE,

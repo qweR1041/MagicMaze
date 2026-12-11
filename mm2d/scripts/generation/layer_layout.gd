@@ -12,11 +12,14 @@ extends RefCounted
 ##   6. 每条边在**世界坐标对齐**的同一高度开门 → 贝塞尔走廊
 ##   7. 汇总世界格 → 全局墙体
 
+const MIN_ROOMS_PER_LAYER := 20
 const ROOM_COUNTS := {
-	RoomShape.SizeClass.SMALL: 9,
-	RoomShape.SizeClass.MEDIUM: 13,
-	RoomShape.SizeClass.LARGE: 18,
+	RoomShape.SizeClass.SMALL: 20,
+	RoomShape.SizeClass.MEDIUM: 24,
+	RoomShape.SizeClass.LARGE: 28,
 }
+## 每深入一层增加的房间数（第 1 层 20/24/28，第 2 层 24/28/32，第 3 层 28/32/36 ...）
+const ROOM_COUNT_PER_LAYER := 4
 const MIN_VESSEL_DISTANCE := 3
 const GROW_RADIUS := 3
 const GAP_BASE := 4
@@ -68,26 +71,46 @@ static func build(seed: int, layer_index: int, size_class: int, catalog: RoomCat
 	layout.seed_used = seed
 	layout.layer_index = layer_index
 	layout.size_class = size_class
-	var room_count: int = ROOM_COUNTS[size_class]
+	var room_count: int = target_room_count(layer_index, size_class)
+	# 按目标房间数动态扩展生长半径，保证网格容量充足
+	var grow_radius: int = maxi(GROW_RADIUS, ceili(sqrt(float(room_count) * 1.6) * 0.5))
 
-	# 1) 房间格生长
+	# 1) 房间格均衡生长（优先保持包围盒以出生房为中心对称，避免偏斜）
 	var cells: Dictionary = {Vector2i.ZERO: true}
 	var parents: Dictionary = {}
+	var g_min_x := 0
+	var g_max_x := 0
+	var g_min_y := 0
+	var g_max_y := 0
 	while cells.size() < room_count:
 		var frontier: Array = []
+		var balanced: Array = []
 		for cell in cells.keys():
 			for dir in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
 				var n: Vector2i = cell + dir
 				if cells.has(n):
 					continue
-				if absi(n.x) > GROW_RADIUS or absi(n.y) > GROW_RADIUS:
+				if absi(n.x) > grow_radius or absi(n.y) > grow_radius:
 					continue
 				frontier.append([n, cell])
+				var nx_min := mini(g_min_x, n.x)
+				var nx_max := maxi(g_max_x, n.x)
+				var ny_min := mini(g_min_y, n.y)
+				var ny_max := maxi(g_max_y, n.y)
+				if absi(nx_min + nx_max) <= 2 and absi(ny_min + ny_max) <= 2:
+					balanced.append([n, cell])
 		if frontier.is_empty():
-			break
-		var pick: Array = frontier[rng.randi_range(0, frontier.size() - 1)]
-		cells[pick[0]] = true
-		parents[pick[0]] = pick[1]
+			grow_radius += 1
+			continue
+		var pool: Array = balanced if not balanced.is_empty() else frontier
+		var pick: Array = pool[rng.randi_range(0, pool.size() - 1)]
+		var chosen: Vector2i = pick[0]
+		cells[chosen] = true
+		parents[chosen] = pick[1]
+		g_min_x = mini(g_min_x, chosen.x)
+		g_max_x = maxi(g_max_x, chosen.x)
+		g_min_y = mini(g_min_y, chosen.y)
+		g_max_y = maxi(g_max_y, chosen.y)
 
 	# 2) 居中
 	var min_c := Vector2i(1 << 30, 1 << 30)
@@ -186,39 +209,75 @@ func _gap_between(a: Vector2i, b: Vector2i) -> int:
 	return GAP_BASE + (_size_index(a) + _size_index(b)) * GAP_STEP
 
 
-func _place_offsets(parents: Dictionary) -> void:
+static func target_room_count(layer_idx: int, sz_class: int) -> int:
+	var base: int = int(ROOM_COUNTS.get(sz_class, ROOM_COUNTS[RoomShape.SizeClass.MEDIUM]))
+	return maxi(MIN_ROOMS_PER_LAYER, base + maxi(0, layer_idx) * ROOM_COUNT_PER_LAYER)
+
+
+## 按行列包络计算每间房的世界偏移：保证 20+ 房间混排尺寸时绝不重叠，同时保留大房更长走廊
+@warning_ignore("integer_division")
+func _place_offsets(_parents: Dictionary) -> void:
 	offsets.clear()
-	offsets[spawn_cell] = Vector2i.ZERO
+	var min_gx := 1 << 30
+	var max_gx := -(1 << 30)
+	var min_gy := 1 << 30
+	var max_gy := -(1 << 30)
+	var col_left := {}
+	var col_right := {}
+	var row_top := {}
+	var row_bottom := {}
 
-	# 建 children 表
-	var children: Dictionary = {}
-	for child in parents.keys():
-		var p: Vector2i = parents[child]
-		if not children.has(p):
-			children[p] = []
-		children[p].append(Vector2i(child))
+	for cell in _cells.keys():
+		var c := Vector2i(cell)
+		min_gx = mini(min_gx, c.x)
+		max_gx = maxi(max_gx, c.x)
+		min_gy = mini(min_gy, c.y)
+		max_gy = maxi(max_gy, c.y)
+		var dim := _size_dims(c)
+		var left_w := dim.x / 2
+		var right_w := dim.x - left_w
+		var top_h := dim.y / 2
+		var bottom_h := dim.y - top_h
+		col_left[c.x] = maxi(int(col_left.get(c.x, 0)), left_w)
+		col_right[c.x] = maxi(int(col_right.get(c.x, 0)), right_w)
+		row_top[c.y] = maxi(int(row_top.get(c.y, 0)), top_h)
+		row_bottom[c.y] = maxi(int(row_bottom.get(c.y, 0)), bottom_h)
 
-	var queue: Array[Vector2i] = [spawn_cell]
-	while not queue.is_empty():
-		var cell: Vector2i = queue.pop_front()
-		if not children.has(cell):
-			continue
-		for child in children[cell]:
-			var dir: Vector2i = Vector2i(child) - cell
-			var dim_a := _size_dims(cell)
-			var dim_b := _size_dims(Vector2i(child))
-			var gap := _gap_between(cell, Vector2i(child))
-			var off: Vector2i = offsets[cell]
-			if dir.x > 0:
-				off.x += (dim_a.x - dim_a.x / 2) + (dim_b.x / 2) + gap
-			elif dir.x < 0:
-				off.x -= (dim_b.x - dim_b.x / 2) + (dim_a.x / 2) + gap
-			elif dir.y > 0:
-				off.y += (dim_a.y - dim_a.y / 2) + (dim_b.y / 2) + gap
-			else:
-				off.y -= (dim_b.y - dim_b.y / 2) + (dim_a.y / 2) + gap
-			offsets[Vector2i(child)] = off
-			queue.append(Vector2i(child))
+	# 每条相邻列/行缝隙取该缝隙上所有房间对的最大间距
+	var col_gap := {}
+	var row_gap := {}
+	for edge in edges:
+		var a := Vector2i(edge[0])
+		var b := Vector2i(edge[1])
+		var g := _gap_between(a, b)
+		if a.x != b.x:
+			var gx := mini(a.x, b.x)
+			col_gap[gx] = maxi(int(col_gap.get(gx, GAP_BASE)), g)
+		elif a.y != b.y:
+			var gy := mini(a.y, b.y)
+			row_gap[gy] = maxi(int(row_gap.get(gy, GAP_BASE)), g)
+
+	var col_x := {}
+	var cur_x := 0
+	for gx in range(min_gx, max_gx + 1):
+		col_x[gx] = cur_x
+		if gx < max_gx:
+			var g := int(col_gap.get(gx, GAP_BASE))
+			cur_x += int(col_right.get(gx, 16)) + int(col_left.get(gx + 1, 16)) + g
+
+	var row_y := {}
+	var cur_y := 0
+	for gy in range(min_gy, max_gy + 1):
+		row_y[gy] = cur_y
+		if gy < max_gy:
+			var g := int(row_gap.get(gy, GAP_BASE))
+			cur_y += int(row_bottom.get(gy, 10)) + int(row_top.get(gy + 1, 10)) + g
+
+	var origin_x: int = int(col_x.get(spawn_cell.x, 0))
+	var origin_y: int = int(row_y.get(spawn_cell.y, 0))
+	for cell in _cells.keys():
+		var c := Vector2i(cell)
+		offsets[c] = Vector2i(int(col_x[c.x]) - origin_x, int(row_y[c.y]) - origin_y)
 
 
 # ---------------------------------------------------------------- 距离

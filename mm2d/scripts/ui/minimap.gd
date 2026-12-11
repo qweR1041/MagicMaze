@@ -52,6 +52,41 @@ func set_visited(rooms: Dictionary, corridors: Dictionary) -> void:
 	queue_redraw()
 
 
+## 增量揭示单个已探索房间（仅绘制该房间格子并原位更新纹理，避免整图重建导致穿门卡顿）
+func reveal_room(room_idx: int) -> void:
+	if _layout == null or room_idx < 0 or room_idx >= _layout.rooms.size():
+		return
+	_visited_rooms[room_idx] = true
+	if _image == null or _texture == null:
+		_rebuild_image()
+		queue_redraw()
+		return
+	var entry: Dictionary = _layout.rooms[room_idx]
+	var inst: RoomInstance = entry["instance"]
+	var offset: Vector2i = entry["offset"]
+	var color: Color = BOSS_COLOR if inst.is_boss else TYPE_COLORS.get(inst.room_type, Color.WHITE)
+	for local in inst.shape.floor.keys():
+		_paint_world_cell(Vector2i(local) + offset, color)
+	_texture.update(_image)
+	queue_redraw()
+
+
+## 增量揭示单条已探索走廊
+func reveal_corridor(corridor_idx: int) -> void:
+	if _layout == null or corridor_idx < 0 or corridor_idx >= _layout.corridors.size():
+		return
+	_visited_corridors[corridor_idx] = true
+	if _image == null or _texture == null:
+		_rebuild_image()
+		queue_redraw()
+		return
+	var corridor: CorridorInstance = _layout.corridors[corridor_idx]
+	for cell in corridor.floor.keys():
+		_paint_world_cell(Vector2i(cell), CORRIDOR_COLOR)
+	_texture.update(_image)
+	queue_redraw()
+
+
 func set_current_cell(cell: Vector2i) -> void:
 	_current_cell = cell
 	queue_redraw()
@@ -119,15 +154,19 @@ func _rebuild_image() -> void:
 				continue
 			color = CORRIDOR_COLOR
 
-		var start := (Vector2(cell) - Vector2(_world_rect.position)) * _image_scale
-		var end := (Vector2(cell) + Vector2.ONE - Vector2(_world_rect.position)) * _image_scale
-		var px := int(round(start.x))
-		var py := int(round(start.y))
-		var px2 := maxi(px + 1, int(round(end.x)))
-		var py2 := maxi(py + 1, int(round(end.y)))
-		_fill_rect(px, py, px2, py2, color)
+		_paint_world_cell(Vector2i(cell), color)
 
 	_texture = ImageTexture.create_from_image(_image)
+
+
+func _paint_world_cell(cell: Vector2i, color: Color) -> void:
+	var start := (Vector2(cell) - Vector2(_world_rect.position)) * _image_scale
+	var end := (Vector2(cell) + Vector2.ONE - Vector2(_world_rect.position)) * _image_scale
+	var px := int(round(start.x))
+	var py := int(round(start.y))
+	var px2 := maxi(px + 1, int(round(end.x)))
+	var py2 := maxi(py + 1, int(round(end.y)))
+	_fill_rect(px, py, px2, py2, color)
 
 
 func _fill_rect(x0: int, y0: int, x1: int, y1: int, color: Color) -> void:

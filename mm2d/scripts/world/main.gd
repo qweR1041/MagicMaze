@@ -630,10 +630,13 @@ func _apply_visibility() -> void:
 			else:
 				visible = _visited_corridors.has(idx) or idx == active_corridor
 		var node: Node2D = area["node"]
-		node.visible = visible
+		if node.visible != visible:
+			node.visible = visible
 		var body: StaticBody2D = area["wall_body"]
 		if body != null:
-			body.collision_layer = 1 if visible else 0
+			var target_layer := 1 if visible else 0
+			if body.collision_layer != target_layer:
+				body.collision_layer = target_layer
 
 	_update_door_visuals()
 
@@ -712,40 +715,46 @@ func _update_room_tracking(initial: bool) -> void:
 	_current_room_index = idx
 	_current_corridor_index = corridor_idx
 
+	var newly_explored := false
 	if idx >= 0:
 		var entry: Dictionary = _layer.rooms[idx]
 		var inst: RoomInstance = entry["instance"]
 		var was_visited := _visited_rooms.has(idx)
-		_visited_rooms[idx] = true
+		if not was_visited:
+			_visited_rooms[idx] = true
+			newly_explored = true
 		if _hud != null:
 			_hud.set_current_room(_room_text(inst))
 		if _minimap != null:
 			_minimap.set_current_cell(entry["cell"])
-			_minimap.set_visited(_visited_rooms, _visited_corridors)
+			if newly_explored:
+				_minimap.reveal_room(idx)
 		if not initial:
 			EventBus.room_entered.emit(inst.room_type, inst.is_boss, entry["cell"])
-			if not was_visited:
-				_flash_room_change()
 	else:
 		if corridor_idx >= 0:
-			_visited_corridors[corridor_idx] = true
+			var was_visited := _visited_corridors.has(corridor_idx)
+			if not was_visited:
+				_visited_corridors[corridor_idx] = true
+				newly_explored = true
 			var corridor: CorridorInstance = _layer.corridors[corridor_idx]
 			var corridor_text := "走廊 · 通道"
 			if corridor.biome != null:
 				corridor_text = "走廊 · %s" % corridor.biome.display_name
 			if _hud != null:
 				_hud.set_current_room(corridor_text)
-			if _minimap != null:
-				_minimap.set_visited(_visited_rooms, _visited_corridors)
+			if _minimap != null and newly_explored:
+				_minimap.reveal_corridor(corridor_idx)
 			if not initial:
 				EventBus.corridor_entered.emit()
 		else:
 			if _hud != null:
 				_hud.set_current_room("未知区域")
 
-	_apply_visibility()
-	if not initial:
-		_snap_camera()
+	# 仅在初始化、首次探索新区域或掉出区域兜底时刷新可见性与门状态；
+	# 已探索区域之间穿门不再触发"切门"（不重绘整张小地图、不闪黑、不强制拉扯相机）
+	if initial or newly_explored or (idx < 0 and corridor_idx < 0):
+		_apply_visibility()
 
 
 ## 玩家是否仍紧贴当前房间门洞外沿（未真正迈出门口）

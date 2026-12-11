@@ -699,6 +699,16 @@ func _run_all() -> void:
 			_check(spawn_area["node"].visible and adj_c_area["node"].visible and next_area["node"].visible,
 				"fog: all visited rooms and corridors stay visible")
 
+			# 往返已探索区域不应重建小地图纹理或瞬移相机（避免穿门卡顿）
+			var tex_before := minimap_node._texture
+			var cam_before := main._camera.position
+			main._player.global_position = RoomGenerator.tile_to_world(step_cell)
+			main._update_room_tracking(false)
+			_check(minimap_node._texture == tex_before,
+				"fog: crossing already-explored door reuses minimap texture without rebuild")
+			_check(main._camera.position == cam_before,
+				"fog: crossing already-explored door does not snap camera")
+
 	# 兜底：处于所有区域之外时至少显示已探索或最近区域（不会全黑）
 	main._player.global_position = Vector2(90000, 90000)
 	main._update_room_tracking(false)

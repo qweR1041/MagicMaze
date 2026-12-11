@@ -1,0 +1,17 @@
+# 本地 / 编辑器缓存（Godot 会自动重建）
+mm2d/.godot/
+mm2d/export/
+*.translation
+
+# 本地开发工具：DSH 的 Godot MCP 插件与探针（不属于游戏工程）
+/tools/
+
+# 旧工程快照（保留在本地磁盘，不入库）
+/mm-2d-(4.7)/
+
+# 运行产物 / 杂项
+*.log
+*.err
+Thumbs.db
+desktop.ini
+.DS_Store
